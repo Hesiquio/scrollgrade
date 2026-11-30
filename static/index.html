@@ -1,0 +1,1272 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Visor y Calificador de Tareas - Métodos Numéricos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-main: #0f172a;
+      --bg-card: #1e293b;
+      --bg-card-alt: #182234;
+      --bg-sidebar: #0b1120;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --border-color: #334155;
+      --primary: #38bdf8;
+      --primary-hover: #0ea5e9;
+      --success: #22c55e;
+      --success-bg: rgba(34, 197, 94, 0.15);
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --danger-bg: rgba(239, 68, 68, 0.15);
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-main);
+      color: var(--text-main);
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* BARRA SUPERIOR FIJA */
+    header.topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 64px;
+      background: rgba(15, 23, 42, 0.95);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      z-index: 100;
+    }
+
+    .brand-section {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .badge-tag {
+      background: #0284c7;
+      color: #fff;
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .info-docente {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .info-docente .title {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .info-docente .subtitle {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .nav-tabs {
+      display: flex;
+      gap: 8px;
+      background: var(--bg-card);
+      padding: 4px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+    }
+
+    .nav-tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      padding: 8px 16px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .nav-tab-btn.active {
+      background: var(--primary);
+      color: #0f172a;
+    }
+
+    .top-stats {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .progress-pill {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 0.82rem;
+      font-family: var(--font-mono);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .progress-pill span.num {
+      color: var(--success);
+      font-weight: 700;
+    }
+
+    /* CONTENIDO PRINCIPAL */
+    .app-layout {
+      display: flex;
+      width: 100%;
+      height: calc(100vh - 64px);
+      margin-top: 64px;
+    }
+
+    /* SIDEBAR IZQUIERDA */
+    aside.sidebar {
+      width: 320px;
+      min-width: 320px;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+    }
+
+    .sidebar-header {
+      padding: 16px;
+      border-bottom: 1px solid var(--border-color);
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-dim);
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .student-nav-list {
+      flex: 1;
+      overflow-y: auto;
+      list-style: none;
+      padding: 8px;
+    }
+
+    .student-nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      margin-bottom: 4px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+      border: 1px solid transparent;
+    }
+
+    .student-nav-item:hover {
+      background: var(--bg-card);
+    }
+
+    .student-nav-item.active {
+      background: #1e3a5f;
+      border-color: var(--primary);
+    }
+
+    .student-nav-info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .student-num {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--text-dim);
+      width: 22px;
+    }
+
+    .student-name-col {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .student-nav-name {
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--text-main);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 175px;
+    }
+
+    .student-nav-mat {
+      font-size: 0.7rem;
+      font-family: var(--font-mono);
+      color: var(--text-dim);
+    }
+
+    .student-score-badge {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--bg-main);
+      border: 1px solid var(--border-color);
+      color: var(--text-muted);
+    }
+
+    .student-score-badge.graded {
+      background: var(--success-bg);
+      border-color: var(--success);
+      color: var(--success);
+    }
+
+    .student-score-badge.missing {
+      background: var(--danger-bg);
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+
+    /* FEED DE REVISIÓN PRINCIPAL (SCROLL CONTINUO) */
+    main.feed-container {
+      flex: 1;
+      height: 100%;
+      overflow-y: auto;
+      scroll-behavior: smooth;
+      background: #090d16;
+      padding: 30px 40px 100px;
+    }
+
+    .feed-wrapper {
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    /* TARJETA DE ESTUDIANTE EN EL FEED */
+    .student-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      margin-bottom: 50px;
+      overflow: hidden;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    }
+
+    .student-card-header {
+      background: var(--bg-card-alt);
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    .student-card-title {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .student-index-circle {
+      width: 32px;
+      height: 32px;
+      background: #0284c7;
+      color: #fff;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+    }
+
+    .student-meta h2 {
+      font-size: 1.05rem;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    .student-meta p {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    .file-chip {
+      font-size: 0.75rem;
+      background: #0f172a;
+      border: 1px solid var(--border-color);
+      padding: 6px 12px;
+      border-radius: 8px;
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* PÁGINAS DEL DOCUMENTO */
+    .student-card-pages {
+      padding: 20px 24px;
+      background: #080c14;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .page-wrapper {
+      position: relative;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .page-number-indicator {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-dim);
+      margin-bottom: 6px;
+      background: rgba(15, 23, 42, 0.8);
+      padding: 2px 10px;
+      border-radius: 12px;
+      border: 1px solid var(--border-color);
+    }
+
+    .page-img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 6px;
+      border: 1px solid #334155;
+      background: #ffffff;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.6);
+      transition: transform 0.2s ease;
+    }
+
+    .no-submission-box {
+      padding: 50px 20px;
+      text-align: center;
+      color: var(--danger);
+    }
+
+    .no-submission-box p {
+      font-size: 1.1rem;
+      font-weight: 600;
+    }
+
+    /* BARRA DE CALIFICACIÓN AL FINAL DEL DOCUMENTO */
+    .student-card-evaluation {
+      background: #111a2e;
+      border-top: 2px solid #2563eb;
+      padding: 20px 24px;
+    }
+
+    .eval-row-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+
+    .eval-title {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--primary);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .eval-save-status {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--success);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+
+    .eval-save-status.visible {
+      opacity: 1;
+    }
+
+    .eval-inputs-container {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .eval-score-bar {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .score-input-wrap {
+      display: flex;
+      align-items: center;
+      background: #0b1120;
+      border: 2px solid var(--border-color);
+      border-radius: 8px;
+      padding: 4px 10px;
+      width: 130px;
+      transition: border-color 0.2s ease;
+    }
+
+    .score-input-wrap:focus-within {
+      border-color: var(--primary);
+    }
+
+    .score-input-wrap input {
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: #fff;
+      font-size: 1.25rem;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      text-align: center;
+      outline: none;
+    }
+
+    .score-input-wrap span {
+      color: var(--text-dim);
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .quick-chips {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .chip-btn {
+      background: #1e293b;
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: var(--font-mono);
+      transition: all 0.15s ease;
+    }
+
+    .chip-btn:hover {
+      background: #334155;
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .chip-btn.active-chip {
+      background: var(--primary);
+      color: #0f172a;
+      border-color: var(--primary);
+    }
+
+    .chip-btn.np-btn {
+      color: #f87171;
+    }
+
+    .chip-btn.np-btn:hover {
+      background: var(--danger-bg);
+      border-color: var(--danger);
+    }
+
+    .obs-input-wrap {
+      width: 100%;
+    }
+
+    .obs-input-wrap input {
+      width: 100%;
+      background: #0b1120;
+      border: 1px solid var(--border-color);
+      padding: 10px 14px;
+      border-radius: 8px;
+      color: var(--text-main);
+      font-size: 0.85rem;
+      outline: none;
+      transition: border-color 0.2s ease;
+    }
+
+    .obs-input-wrap input:focus {
+      border-color: var(--primary);
+    }
+
+    .eval-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 12px;
+      margin-top: 6px;
+    }
+
+    .btn-next-student {
+      background: #0284c7;
+      color: #fff;
+      border: none;
+      padding: 8px 18px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.2s ease;
+    }
+
+    .btn-next-student:hover {
+      background: #0369a1;
+    }
+
+    /* PANTALLA DE RESUMEN Y SUMA */
+    .summary-view {
+      display: none;
+      flex: 1;
+      height: 100%;
+      overflow-y: auto;
+      padding: 30px 50px;
+      background: var(--bg-main);
+    }
+
+    .summary-card {
+      max-width: 1100px;
+      margin: 0 auto;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 24px;
+    }
+
+    .summary-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 16px;
+    }
+
+    .btn-copy-excel {
+      background: #16a34a;
+      color: #fff;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: background 0.2s ease;
+    }
+
+    .btn-copy-excel:hover {
+      background: #15803d;
+    }
+
+    table.summary-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+    }
+
+    table.summary-table th, table.summary-table td {
+      padding: 12px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    table.summary-table th {
+      background: var(--bg-card-alt);
+      color: var(--text-muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      font-size: 0.75rem;
+      letter-spacing: 0.05em;
+    }
+
+    table.summary-table tr:hover {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .col-total {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 1rem;
+      color: var(--success);
+      text-align: center;
+    }
+
+    /* MODAL DE EDICIÓN DE DOCENTE */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(4px);
+      z-index: 200;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .modal-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 24px;
+      width: 420px;
+    }
+
+    .modal-box h3 {
+      margin-bottom: 16px;
+      font-size: 1.1rem;
+    }
+
+    .modal-field {
+      margin-bottom: 14px;
+    }
+
+    .modal-field label {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .modal-field input {
+      width: 100%;
+      background: #0b1120;
+      border: 1px solid var(--border-color);
+      padding: 8px 12px;
+      border-radius: 6px;
+      color: #fff;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 20px;
+    }
+
+    /* TOAST DE NOTIFICACIÓN */
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: #1e293b;
+      border: 1px solid var(--border-color);
+      color: #fff;
+      padding: 12px 20px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+      transform: translateY(100px);
+      opacity: 0;
+      transition: all 0.3s ease;
+      z-index: 300;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    #toast.show {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    #toast.success {
+      border-color: var(--success);
+      color: var(--success);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HEADER FIJO -->
+  <header class="topbar">
+    <div class="brand-section">
+      <span class="badge-tag">ITSE • ISC</span>
+      <div class="info-docente">
+        <div class="title">
+          <span id="docente-name">Hesiquio Zarate Landa</span>
+          <button onclick="openDocenteModal()" style="background:none; border:none; cursor:pointer; color:var(--text-muted); font-size:0.85rem;" title="Editar docente">✏️</button>
+        </div>
+        <div class="subtitle" id="materia-grupo-info">Métodos Numéricos • Grupo ISMA-3 • Unidad 1</div>
+      </div>
+    </div>
+
+    <div class="nav-tabs">
+      <button class="nav-tab-btn active" id="tab-btn-feed" onclick="switchView('feed')">
+        📜 Feed de Revisión
+      </button>
+      <button class="nav-tab-btn" id="tab-btn-summary" onclick="switchView('summary')">
+        📊 Resumen y Suma de Unidad
+      </button>
+    </div>
+
+    <div class="top-stats">
+      <div class="progress-pill">
+        Calificados: <span class="num" id="stat-calificados">0 / 22</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONTENEDOR PRINCIPAL -->
+  <div class="app-layout">
+    
+    <!-- BARRA LATERAL (LISTA DE ESTUDIANTES) -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <span>Lista de Alumnos (ISMA-3)</span>
+        <span id="sidebar-count">22 alumnos</span>
+      </div>
+      <ul class="student-nav-list" id="student-nav-list">
+        <!-- Renderizado dinámico -->
+      </ul>
+    </aside>
+
+    <!-- ÁREA 1: FEED CONTINUO (SCROLL) -->
+    <main class="feed-container" id="feed-container">
+      <div class="feed-wrapper" id="feed-wrapper">
+        <!-- Tarjetas dinámicas de estudiantes -->
+      </div>
+    </main>
+
+    <!-- ÁREA 2: RESUMEN Y SUMA PARA EXCEL -->
+    <section class="summary-view" id="summary-view">
+      <div class="summary-card">
+        <div class="summary-header">
+          <div>
+            <h2 style="font-size:1.2rem; color:#fff; margin-bottom:4px;">Resumen de Calificaciones - Unidad 1</h2>
+            <p style="color:var(--text-muted); font-size:0.82rem;">Suma acumulada por alumno. Listo para copiar y pegar en tu Excel.</p>
+          </div>
+          <button class="btn-copy-excel" onclick="copyTotalsColumn()">
+            📋 Copiar Columna para Excel (L14:L35)
+          </button>
+        </div>
+
+        <table class="summary-table">
+          <thead>
+            <tr>
+              <th style="width: 50px;">No.</th>
+              <th style="width: 110px;">Matrícula</th>
+              <th>Nombre del Alumno</th>
+              <th style="width: 180px;">Problemario (AE1, CD1.1)</th>
+              <th style="width: 140px; text-align:center;">TOTAL UNIDAD</th>
+              <th>Observación</th>
+            </tr>
+          </thead>
+          <tbody id="summary-table-body">
+            <!-- Rellenado dinámico -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- MODAL EDITAR DOCENTE -->
+  <div class="modal-overlay" id="docente-modal">
+    <div class="modal-box">
+      <h3>Datos del Docente</h3>
+      <div class="modal-field">
+        <label>Nombre del Docente</label>
+        <input type="text" id="input-docente-nombre" value="Hesiquio Zarate Landa">
+      </div>
+      <div class="modal-field">
+        <label>Institución</label>
+        <input type="text" id="input-docente-inst" value="Instituto Tecnológico Superior de Escárcega (ITSE)">
+      </div>
+      <div class="modal-actions">
+        <button onclick="closeDocenteModal()" style="background:#334155; border:none; color:#fff; padding:8px 16px; border-radius:6px; cursor:pointer;">Cancelar</button>
+        <button onclick="saveDocente()" style="background:var(--primary); border:none; color:#0f172a; font-weight:700; padding:8px 16px; border-radius:6px; cursor:pointer;">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICACIÓN -->
+  <div id="toast">Notificación</div>
+
+  <script>
+    let currentFeed = null;
+    let currentTareaId = 1;
+    let currentUnidadId = 1;
+
+    async function init() {
+      await loadInfo();
+      await loadFeed();
+      setupKeybindings();
+    }
+
+    async function loadInfo() {
+      try {
+        const res = await fetch('/api/info');
+        const data = await res.json();
+        if (data.docente && data.docente.nombre) {
+          document.getElementById('docente-name').textContent = data.docente.nombre;
+          document.getElementById('input-docente-nombre').value = data.docente.nombre;
+          document.getElementById('input-docente-inst').value = data.docente.institucion || '';
+        }
+      } catch (e) {
+        console.error('Error cargando info:', e);
+      }
+    }
+
+    async function loadFeed() {
+      try {
+        const res = await fetch(`/api/feed?tarea_id=${currentTareaId}`);
+        const data = await res.json();
+        currentFeed = data;
+        renderSidebar(data.estudiantes);
+        renderFeed(data.estudiantes);
+        updateProgress(data.calificados, data.total_alumnos);
+      } catch (e) {
+        console.error('Error cargando feed:', e);
+      }
+    }
+
+    function updateProgress(calificados, total) {
+      document.getElementById('stat-calificados').textContent = `${calificados} / ${total}`;
+    }
+
+    function renderSidebar(estudiantes) {
+      const list = document.getElementById('student-nav-list');
+      list.innerHTML = '';
+
+      estudiantes.forEach(est => {
+        const li = document.createElement('li');
+        li.className = 'student-nav-item';
+        li.id = `nav-item-${est.estudiante_id}`;
+        li.onclick = () => scrollToStudent(est.estudiante_id);
+
+        let badgeClass = '';
+        let badgeText = est.calificacion !== null ? est.calificacion : '—';
+        if (est.estado === 'calificado') {
+          badgeClass = 'graded';
+        } else if (est.estado === 'no_entrego') {
+          badgeClass = 'missing';
+          badgeText = 'NP';
+        }
+
+        li.innerHTML = `
+          <div class="student-nav-info">
+            <span class="student-num">${String(est.numero_lista).padStart(2, '0')}</span>
+            <div class="student-name-col">
+              <span class="student-nav-name" title="${est.nombre_completo}">${est.nombre_completo}</span>
+              <span class="student-nav-mat">${est.matricula}</span>
+            </div>
+          </div>
+          <span class="student-score-badge ${badgeClass}" id="nav-badge-${est.estudiante_id}">${badgeText}</span>
+        `;
+        list.appendChild(li);
+      });
+    }
+
+    function renderFeed(estudiantes) {
+      const wrapper = document.getElementById('feed-wrapper');
+      wrapper.innerHTML = '';
+
+      estudiantes.forEach((est, idx) => {
+        const card = document.createElement('article');
+        card.className = 'student-card';
+        card.id = `student-${est.estudiante_id}`;
+
+        // Header del estudiante
+        const headerHtml = `
+          <div class="student-card-header">
+            <div class="student-card-title">
+              <div class="student-index-circle">${est.numero_lista}</div>
+              <div class="student-meta">
+                <h2>${est.nombre_completo}</h2>
+                <p>Matrícula: ${est.matricula}</p>
+              </div>
+            </div>
+            <div>
+              ${est.total_paginas > 0 
+                ? `<div class="file-chip">📄 ${est.pdf_filename} (${est.total_paginas} págs)</div>` 
+                : `<div class="file-chip" style="color:var(--danger); border-color:var(--danger)">⚠️ Sin archivo de entrega</div>`
+              }
+            </div>
+          </div>
+        `;
+
+        // Renderizado de las páginas de su PDF (scroll vertical)
+        let pagesHtml = '<div class="student-card-pages">';
+        if (est.pages && est.pages.length > 0) {
+          est.pages.forEach((pageUrl, pIdx) => {
+            pagesHtml += `
+              <div class="page-wrapper">
+                <span class="page-number-indicator">Página ${pIdx + 1} de ${est.total_paginas}</span>
+                <img src="${pageUrl}" loading="lazy" class="page-img" alt="Página ${pIdx + 1}">
+              </div>
+            `;
+          });
+        } else {
+          pagesHtml += `
+            <div class="no-submission-box">
+              <p>El estudiante no subió archivo para esta tarea.</p>
+              <span style="font-size:0.85rem; color:var(--text-dim); margin-top:6px; display:block;">Se registrará automáticamente como No Presentó (NP / 0).</span>
+            </div>
+          `;
+        }
+        pagesHtml += '</div>';
+
+        // EVALUACIÓN AL FINAL DEL DOCUMENTO (EXACTAMENTE COMO LO PEDISTE)
+        const nextId = (idx + 1 < estudiantes.length) ? estudiantes[idx + 1].estudiante_id : null;
+        const califVal = est.calificacion !== null ? est.calificacion : (est.estado === 'no_entrego' ? '0' : '');
+        const obsVal = est.observaciones || '';
+
+        const evalHtml = `
+          <div class="student-card-evaluation">
+            <div class="eval-row-top">
+              <div class="eval-title">
+                ✏️ Calificación de la Tarea (al pie del documento)
+              </div>
+              <div class="eval-save-status" id="status-${est.estudiante_id}">
+                ✓ Guardado en SQLite
+              </div>
+            </div>
+
+            <div class="eval-inputs-container">
+              <div class="eval-score-bar">
+                <div class="score-input-wrap">
+                  <input type="number" min="0" max="100" step="1" 
+                         id="input-calif-${est.estudiante_id}" 
+                         value="${califVal}" 
+                         placeholder="0-100"
+                         onchange="guardarCalificacion(${est.estudiante_id})"
+                         onkeydown="if(event.key==='Enter') { guardarCalificacion(${est.estudiante_id}); ${nextId ? `scrollToStudent(${nextId})` : ''} }"
+                  >
+                  <span>/ 100</span>
+                </div>
+
+                <div class="quick-chips">
+                  <button class="chip-btn ${califVal === 100 ? 'active-chip' : ''}" onclick="setQuickScore(${est.estudiante_id}, 100)">100</button>
+                  <button class="chip-btn ${califVal === 95 ? 'active-chip' : ''}" onclick="setQuickScore(${est.estudiante_id}, 95)">95</button>
+                  <button class="chip-btn ${califVal === 90 ? 'active-chip' : ''}" onclick="setQuickScore(${est.estudiante_id}, 90)">90</button>
+                  <button class="chip-btn ${califVal === 85 ? 'active-chip' : ''}" onclick="setQuickScore(${est.estudiante_id}, 85)">85</button>
+                  <button class="chip-btn ${califVal === 80 ? 'active-chip' : ''}" onclick="setQuickScore(${est.estudiante_id}, 80)">80</button>
+                  <button class="chip-btn ${califVal === 70 ? 'active-chip' : ''}" onclick="setQuickScore(${est.estudiante_id}, 70)">70</button>
+                  <button class="chip-btn np-btn ${califVal === 0 ? 'active-chip' : ''}" onclick="setQuickScore(${est.estudiante_id}, 0)">NP (0)</button>
+                </div>
+              </div>
+
+              <div class="obs-input-wrap">
+                <input type="text" 
+                       id="input-obs-${est.estudiante_id}" 
+                       value="${escapeHtml(obsVal)}" 
+                       placeholder="Observación opcional (ej: faltó gráfica, excelente desarrollo, etc.)"
+                       onchange="guardarCalificacion(${est.estudiante_id})"
+                       onkeydown="if(event.key==='Enter') { guardarCalificacion(${est.estudiante_id}); ${nextId ? `scrollToStudent(${nextId})` : ''} }"
+                >
+              </div>
+
+              <div class="eval-actions">
+                ${nextId ? `
+                  <button class="btn-next-student" onclick="guardarCalificacion(${est.estudiante_id}); scrollToStudent(${nextId})">
+                    Guardar y seguir con el siguiente alumno ↓
+                  </button>
+                ` : `
+                  <button class="btn-next-student" style="background:var(--success);" onclick="guardarCalificacion(${est.estudiante_id}); switchView('summary');">
+                    ✓ Finalizar y ver Resumen de Unidad
+                  </button>
+                `}
+              </div>
+            </div>
+          </div>
+        `;
+
+        card.innerHTML = headerHtml + pagesHtml + evalHtml;
+        wrapper.appendChild(card);
+      });
+    }
+
+    function scrollToStudent(estId) {
+      const el = document.getElementById(`student-${estId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+        // Highlight en sidebar
+        document.querySelectorAll('.student-nav-item').forEach(item => item.classList.remove('active'));
+        const navItem = document.getElementById(`nav-item-${estId}`);
+        if (navItem) navItem.classList.add('active');
+      }
+    }
+
+    async function setQuickScore(estId, score) {
+      document.getElementById(`input-calif-${estId}`).value = score;
+      await guardarCalificacion(estId);
+    }
+
+    async function guardarCalificacion(estId) {
+      const califInput = document.getElementById(`input-calif-${estId}`);
+      const obsInput = document.getElementById(`input-obs-${estId}`);
+      const statusEl = document.getElementById(`status-${estId}`);
+
+      const calif = califInput.value !== '' ? parseFloat(califInput.value) : null;
+      const obs = obsInput.value.trim();
+
+      try {
+        const res = await fetch('/api/calificar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tarea_id: currentTareaId,
+            estudiante_id: estId,
+            calificacion: calif,
+            observaciones: obs
+          })
+        });
+        const result = await res.json();
+
+        if (result.success) {
+          // Mostrar status verde en la tarjeta
+          statusEl.classList.add('visible');
+          setTimeout(() => statusEl.classList.remove('visible'), 2500);
+
+          // Actualizar badge en la barra lateral
+          const badge = document.getElementById(`nav-badge-${estId}`);
+          if (badge) {
+            badge.textContent = calif !== null ? calif : '—';
+            badge.className = 'student-score-badge ' + (calif !== null ? (calif === 0 ? 'missing' : 'graded') : '');
+          }
+
+          // Recalcular contador de calificados
+          recalcularContador();
+        }
+      } catch (e) {
+        console.error('Error guardando calificacion:', e);
+        showToast('Error al guardar en la base de datos', true);
+      }
+    }
+
+    function recalcularContador() {
+      const inputs = document.querySelectorAll('[id^="input-calif-"]');
+      let calificados = 0;
+      inputs.forEach(inp => {
+        if (inp.value !== '') calificados++;
+      });
+      updateProgress(calificados, inputs.length);
+    }
+
+    async function switchView(viewName) {
+      const feedContainer = document.getElementById('feed-container');
+      const summaryView = document.getElementById('summary-view');
+      const tabFeed = document.getElementById('tab-btn-feed');
+      const tabSummary = document.getElementById('tab-btn-summary');
+
+      if (viewName === 'feed') {
+        feedContainer.style.display = 'block';
+        summaryView.style.display = 'none';
+        tabFeed.classList.add('active');
+        tabSummary.classList.remove('active');
+      } else {
+        feedContainer.style.display = 'none';
+        summaryView.style.display = 'block';
+        tabFeed.classList.remove('active');
+        tabSummary.classList.add('active');
+        await loadSummary();
+      }
+    }
+
+    async function loadSummary() {
+      try {
+        const res = await fetch(`/api/resumen_unidad?unidad_id=${currentUnidadId}`);
+        const data = await res.json();
+        renderSummaryTable(data);
+      } catch (e) {
+        console.error('Error cargando resumen:', e);
+      }
+    }
+
+    let lastSummaryTotals = [];
+
+    function renderSummaryTable(data) {
+      const tbody = document.getElementById('summary-table-body');
+      tbody.innerHTML = '';
+      lastSummaryTotals = [];
+
+      data.alumnos.forEach(al => {
+        const tr = document.createElement('tr');
+        const tarea1Score = al.notas[currentTareaId] ? al.notas[currentTareaId].calificacion : null;
+        const tarea1Obs = al.notas[currentTareaId] ? al.notas[currentTareaId].observaciones : '';
+
+        const califDisplay = tarea1Score !== null ? tarea1Score : '<span style="color:var(--text-dim)">Pendiente</span>';
+        const totalDisplay = al.suma_unidad !== null ? al.suma_unidad : 0;
+
+        lastSummaryTotals.push(totalDisplay);
+
+        tr.innerHTML = `
+          <td style="font-family:var(--font-mono); color:var(--text-dim);">${String(al.numero_lista).padStart(2, '0')}</td>
+          <td style="font-family:var(--font-mono); font-weight:600;">${al.matricula}</td>
+          <td style="font-weight:500;">${al.nombre_completo}</td>
+          <td style="font-family:var(--font-mono);">${califDisplay}</td>
+          <td class="col-total">${totalDisplay}</td>
+          <td style="color:var(--text-muted); font-size:0.8rem;">${tarea1Obs || '—'}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function copyTotalsColumn() {
+      if (lastSummaryTotals.length === 0) {
+        showToast('No hay datos para copiar');
+        return;
+      }
+
+      // Generar columna separada por saltos de línea para pegar directamente en Excel (celda L14 a L35)
+      const textToCopy = lastSummaryTotals.join('\n');
+      navigator.clipboard.writeText(textToCopy).then(() => {
+        showToast('✓ Columna copiada al portapapeles. Pégala directamente en la celda L14 de tu Excel.');
+      }).catch(err => {
+        // Fallback
+        const ta = document.createElement('textarea');
+        ta.value = textToCopy;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast('✓ Columna copiada al portapapeles.');
+      });
+    }
+
+    function setupKeybindings() {
+      window.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+        if (e.key === 'j' || e.key === 'J') {
+          // Siguiente alumno
+          navigateRelative(1);
+        } else if (e.key === 'k' || e.key === 'K') {
+          // Anterior alumno
+          navigateRelative(-1);
+        }
+      });
+    }
+
+    function navigateRelative(dir) {
+      if (!currentFeed || !currentFeed.estudiantes) return;
+      const cards = Array.from(document.querySelectorAll('.student-card'));
+      const scrollPos = document.getElementById('feed-container').scrollTop;
+      
+      let curIdx = 0;
+      for (let i = 0; i < cards.length; i++) {
+        if (cards[i].offsetTop >= scrollPos - 20) {
+          curIdx = i;
+          break;
+        }
+      }
+
+      const targetIdx = Math.max(0, Math.min(cards.length - 1, curIdx + dir));
+      cards[targetIdx].scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function openDocenteModal() {
+      document.getElementById('docente-modal').style.display = 'flex';
+    }
+
+    function closeDocenteModal() {
+      document.getElementById('docente-modal').style.display = 'none';
+    }
+
+    async function saveDocente() {
+      const nombre = document.getElementById('input-docente-nombre').value.trim();
+      const inst = document.getElementById('input-docente-inst').value.trim();
+
+      if (!nombre) return;
+
+      try {
+        const res = await fetch('/api/docente', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nombre: nombre, institucion: inst })
+        });
+        const data = await res.json();
+        if (data.success) {
+          document.getElementById('docente-name').textContent = nombre;
+          closeDocenteModal();
+          showToast('Docente actualizado');
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function showToast(msg, isError = false) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.className = isError ? 'show' : 'show success';
+      setTimeout(() => toast.className = '', 3500);
+    }
+
+    function escapeHtml(text) {
+      if (!text) return '';
+      return text.replace(/&/g, "&amp;")
+                 .replace(/</g, "&lt;")
+                 .replace(/>/g, "&gt;")
+                 .replace(/"/g, "&quot;")
+                 .replace(/'/g, "&#039;");
+    }
+
+    window.onload = init;
+  </script>
+</body>
+</html>

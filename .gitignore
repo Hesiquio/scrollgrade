@@ -1,0 +1,43 @@
+# Base de datos y datos locales de estudiantes
+calificaciones.db
+calificaciones.db-journal
+
+# Almacenamiento temporal de entregas extraídas y renders
+storage/
+static/renders/
+
+# Archivos de entregas y hojas de cálculo con datos de alumnos
+*.zip
+*.pdf
+*.xlsx
+*.xls
+*.csv
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Entornos y logs
+.env
+*.log
