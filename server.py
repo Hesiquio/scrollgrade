@@ -1012,6 +1012,24 @@ class CalificadorHandler(BaseHTTPRequestHandler):
 
         tarea_dict = dict(tarea)
 
+        # Cargar asistencias de la unidad para detectar alumnos Sin Derecho (< 80%)
+        cur.execute(
+            "SELECT id FROM sesiones_asistencia WHERE unidad_id = ? ORDER BY orden ASC, id ASC",
+            (tarea['unidad_id'],)
+        )
+        sesiones_ids = [r['id'] for r in cur.fetchall()]
+        total_sesiones = len(sesiones_ids)
+        asist_map = {}
+        if sesiones_ids:
+            placeholders = ','.join('?' for _ in sesiones_ids)
+            cur.execute(f"""
+                SELECT sesion_id, estudiante_id, estado
+                FROM asistencias
+                WHERE sesion_id IN ({placeholders})
+            """, sesiones_ids)
+            for row in cur.fetchall():
+                asist_map[(row['sesion_id'], row['estudiante_id'])] = row['estado']
+
         cur.execute("""
             SELECT
                 e.id as estudiante_id,
@@ -1050,6 +1068,17 @@ class CalificadorHandler(BaseHTTPRequestHandler):
 
             if item['calificacion'] is not None and item['estado'] == 'calificado':
                 calificados_count += 1
+
+            if total_sesiones > 0:
+                estados_al = [asist_map.get((sid, est_id), 'P') for sid in sesiones_ids]
+                st_asist = calcular_puntaje_asistencia(estados_al, total_sesiones, 0, 'proporcional')
+                item['sin_derecho'] = bool(st_asist['alerta_80'])
+                item['asistencia_porcentaje'] = st_asist['porcentaje']
+                item['asistencia_resumen'] = f"{st_asist['asistencias']:g}/{total_sesiones}"
+            else:
+                item['sin_derecho'] = False
+                item['asistencia_porcentaje'] = None
+                item['asistencia_resumen'] = ''
 
             item['pages'] = pages
             estudiantes.append(item)

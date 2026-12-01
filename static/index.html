@@ -1013,6 +1013,26 @@
       border: 1px solid rgba(239, 68, 68, 0.5);
     }
 
+    .sd-badge {
+      display: inline-flex;
+      align-items: center;
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(239, 68, 68, 0.24);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.7);
+      letter-spacing: 0.03em;
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+
+    .student-nav-item.sin-derecho {
+      border-left: 3px solid var(--danger);
+    }
+
     .del-session-btn {
       background: transparent;
       border: none;
@@ -1902,7 +1922,7 @@
 
       estudiantes.forEach(est => {
         const li = document.createElement('li');
-        li.className = 'student-nav-item';
+        li.className = 'student-nav-item' + (est.sin_derecho ? ' sin-derecho' : '');
         li.id = `nav-item-${est.estudiante_id}`;
         li.onclick = () => scrollToStudent(est.estudiante_id);
 
@@ -1915,12 +1935,19 @@
           badgeText = 'NP';
         }
 
+        const sdPrefix = est.sin_derecho
+          ? `<span class="sd-badge" title="Sin derecho por asistencia: ${est.asistencia_porcentaje}% (${est.asistencia_resumen})">SD</span>`
+          : '';
+        const sdMatHint = est.sin_derecho
+          ? `${sdPrefix}${escapeHtml(est.matricula)} · ${est.asistencia_porcentaje}%`
+          : escapeHtml(est.matricula);
+
         li.innerHTML = `
           <div class="student-nav-info">
             <span class="student-num">${String(est.numero_lista || 0).padStart(2, '0')}</span>
             <div class="student-name-col">
-              <span class="student-nav-name" title="${escapeHtml(est.nombre_completo)}">${escapeHtml(est.nombre_completo)}</span>
-              <span class="student-nav-mat">${escapeHtml(est.matricula)}</span>
+              <span class="student-nav-name" title="${escapeHtml(est.nombre_completo)}${est.sin_derecho ? ' — SD (' + est.asistencia_porcentaje + '% asist.)' : ''}">${est.sin_derecho ? 'SD · ' : ''}${escapeHtml(est.nombre_completo)}</span>
+              <span class="student-nav-mat">${sdMatHint}</span>
             </div>
           </div>
           <span class="student-score-badge ${badgeClass}" id="nav-badge-${est.estudiante_id}">${badgeText}</span>
@@ -1959,12 +1986,16 @@
           fileChipHtml = `<div class="file-chip" style="color:#f87171; border-color:var(--danger);">⚠️ Sin entrega en ZIP</div>`;
         }
 
+        const sdHeaderBadge = est.sin_derecho
+          ? `<span class="sd-badge" style="font-size:0.74rem; padding:2px 7px; margin-left:6px;" title="No cumple con el 80% mínimo de asistencia en esta unidad (${est.asistencia_resumen})">SD • ${est.asistencia_porcentaje}% asist.</span>`
+          : '';
+
         const headerHtml = `
           <div class="student-card-header">
             <div class="student-card-title">
               <div class="student-index-circle">${est.numero_lista || (idx + 1)}</div>
               <div class="student-meta">
-                <h2>${escapeHtml(est.nombre_completo)}</h2>
+                <h2>${est.sin_derecho ? '<span style="color:#fca5a5;">SD · </span>' : ''}${escapeHtml(est.nombre_completo)}${sdHeaderBadge}</h2>
                 <p>Matrícula: ${escapeHtml(est.matricula)}</p>
               </div>
             </div>
@@ -2187,6 +2218,7 @@
     // VISTAS, ASISTENCIA Y RESUMEN MULTI-TAREA
     // =========================================================================
     let currentAttendanceData = null;
+    let attendanceDirty = false;
 
     async function switchView(viewName) {
       document.getElementById('feed-sidebar').style.display = viewName === 'feed' ? 'flex' : 'none';
@@ -2200,6 +2232,10 @@
       document.getElementById('tab-btn-summary').classList.toggle('active', viewName === 'summary');
       document.getElementById('tab-btn-manage').classList.toggle('active', viewName === 'manage');
 
+      if (viewName === 'feed' && attendanceDirty && currentTareaId) {
+        attendanceDirty = false;
+        await loadFeed(currentTareaId);
+      }
       if (viewName === 'attendance') await loadAttendance();
       if (viewName === 'summary') await loadSummary();
       if (viewName === 'manage') renderManageViews();
@@ -2331,6 +2367,7 @@
         body: JSON.stringify({ etiqueta: etiqueta.trim() || sugerida })
       });
       if (res.ok) {
+        attendanceDirty = true;
         showToast(`✓ Sesión "${etiqueta.trim() || sugerida}" creada (todos presentes)`, 'success');
         await loadAttendance();
       }
@@ -2340,6 +2377,7 @@
       if (!confirm(`¿Eliminar la sesión "${etiqueta}" y sus marcas?`)) return;
       const res = await fetch(`/api/sesiones/${sesionId}`, { method: 'DELETE' });
       if (res.ok) {
+        attendanceDirty = true;
         showToast('Sesión eliminada', 'success');
         await loadAttendance();
       }
@@ -2359,6 +2397,7 @@
         body: JSON.stringify({ sesion_id: sesionId, estudiante_id: estId, estado: nextSt })
       });
       if (!res.ok) return;
+      attendanceDirty = true;
 
       al.marcas[String(sesionId)] = nextSt;
       const btn = document.getElementById(`att-btn-${sesionId}-${estId}`);
@@ -2400,6 +2439,7 @@
       });
       const data = await res.json();
       if (res.ok) {
+        attendanceDirty = true;
         document.getElementById('att-quick-nums').value = '';
         showToast(`✓ ${data.marcados} falta(s) aplicadas; el resto quedó presente (·)`, 'success');
         await loadAttendance();
@@ -2422,6 +2462,7 @@
         return;
       }
 
+      attendanceDirty = false;
       showToast(`✓ ${data.sesiones_importadas} sesiones (${data.etiquetas.join(', ')}) importadas para ${data.alumnos_actualizados} alumnos.`, 'success');
       await refreshAll({ cursoId: currentCursoId, unidadId: currentUnidadId, tareaId: currentTareaId });
       await loadAttendance();
@@ -2499,7 +2540,7 @@
 
         if (showAsist) {
           const ast = al.asistencia || { puntos: 0, porcentaje: 100, asistencias: 0, total_sesiones: 0, alerta_80: false };
-          const alertBadge = ast.alerta_80 ? `<span class="att-alert-80">&lt;80%</span>` : '';
+          const alertBadge = ast.alerta_80 ? `<span class="att-alert-80">SD &lt;80%</span>` : '';
           cells += `<td style="font-family:var(--font-mono); text-align:center;">
             ${aCfg.puntos_maximos > 0 ? `<strong>${formatScore(ast.puntos)}</strong> ` : ''}
             <span style="color:var(--text-dim); font-size:0.74rem;">(${ast.porcentaje}%)</span>${alertBadge}
