@@ -134,6 +134,7 @@ def _create_fresh_schema(cur):
         unidad_id INTEGER NOT NULL REFERENCES unidades(id) ON DELETE CASCADE,
         titulo TEXT NOT NULL,
         descripcion TEXT DEFAULT '',
+        tipo TEXT DEFAULT 'tarea', -- 'tarea', 'examen'
         ponderacion REAL DEFAULT 100.0,
         puntos_maximos REAL DEFAULT 100.0,
         fecha_creacion DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -336,6 +337,11 @@ def init_db():
         cur.execute("ALTER TABLE unidades ADD COLUMN asistencia_puntos REAL DEFAULT 0.0")
     if 'asistencia_regla' not in uni_cols:
         cur.execute("ALTER TABLE unidades ADD COLUMN asistencia_regla TEXT DEFAULT 'proporcional'")
+
+    # Migración incremental v2.2: columna tipo ('tarea' | 'examen') en tareas
+    tarea_cols = _get_columns(cur, 'tareas')
+    if 'tipo' not in tarea_cols:
+        cur.execute("ALTER TABLE tareas ADD COLUMN tipo TEXT DEFAULT 'tarea'")
 
     # Asegurar que exista al menos un docente administrador
     cur.execute("SELECT COUNT(*) as count FROM docentes")

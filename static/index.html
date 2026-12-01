@@ -1031,7 +1031,7 @@
   <header class="topbar">
     <div class="topbar-row">
       <div class="brand-section">
-        <span class="badge-tag">ScrollGrade v2.1</span>
+        <span class="badge-tag">ScrollGrade v2.2</span>
         <button type="button" class="docente-switcher-btn" onclick="openSwitchDocenteDialog()" title="Cambiar de docente o editar perfil">
           <span>👨‍🏫 <span id="docente-name">Cargando...</span></span>
           <span class="role-pill" id="docente-rol-badge">Admin</span>
@@ -1074,9 +1074,10 @@
       </div>
 
       <div class="ctx-group">
-        <span class="ctx-label">Tarea:</span>
-        <select id="sel-tarea" class="ctx-select" onchange="onSelectTarea(this.value)" aria-label="Seleccionar tarea"></select>
-        <button type="button" class="btn-mini" onclick="openTareaDialog()" title="Agregar otra tarea con puntaje particular y ZIP">+ Tarea</button>
+        <span class="ctx-label">Actividad:</span>
+        <select id="sel-tarea" class="ctx-select" onchange="onSelectTarea(this.value)" aria-label="Seleccionar actividad"></select>
+        <button type="button" class="btn-mini" onclick="openTareaDialog()" title="Agregar tarea con puntaje particular y ZIP">+ Tarea</button>
+        <button type="button" class="btn-mini" style="color:#4ade80;" onclick="openMoodleDialog()" title="Importar calificaciones de examen desde Moodle (.ods, .xlsx, .csv)">📥 + Examen Moodle</button>
       </div>
     </div>
   </header>
@@ -1200,6 +1201,9 @@
             <p id="summary-subtitle" style="color:var(--text-muted); font-size:0.82rem;"></p>
           </div>
           <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" onclick="openMoodleDialog()">
+              📥 Importar Examen (Moodle)
+            </button>
             <button type="button" class="btn btn-secondary" onclick="copyFullSummaryTSV()">
               📑 Copiar Tabla Completa
             </button>
@@ -1431,6 +1435,88 @@
       </div>
     </section>
   </div>
+
+  <!-- MODAL NATIVO: IMPORTAR EXAMEN / CALIFICACIONES DE MOODLE (.ods, .xlsx, .csv) -->
+  <dialog id="dlg-moodle" closedby="any" aria-labelledby="dlg-moodle-title" style="width:min(660px, 95vw);">
+    <div class="dialog-header">
+      <h1 id="dlg-moodle-title">📥 Importar Examen / Calificaciones de Moodle</h1>
+      <button type="button" class="dialog-close-btn" onclick="closeDialog('dlg-moodle')" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label for="dlg-moodle-unidad">Unidad Temática destino</label>
+        <select id="dlg-moodle-unidad" onchange="repreviewMoodleIfLoaded()"></select>
+      </div>
+
+      <div class="field">
+        <label>Archivo descargado de Moodle (.ods, .xlsx o .csv)</label>
+        <div class="dropzone" id="moodle-dropzone" onclick="document.getElementById('dlg-moodle-file').click()">
+          <strong>📊 Haz clic o arrastra tu archivo de calificaciones de Moodle</strong>
+          <p id="moodle-file-label">Soporta Hoja de cálculo OpenDocument (.ods), Excel (.xlsx) y CSV (.csv).</p>
+          <input type="file" id="dlg-moodle-file" accept=".ods,.xlsx,.csv" style="display:none;" onchange="onMoodleFileSelected(this.files[0])">
+        </div>
+      </div>
+
+      <div id="moodle-preview-section" style="display:none; margin-top:14px;">
+        <div id="moodle-match-banner" style="padding:9px 12px; border-radius:8px; background:var(--success-bg); border:1px solid rgba(34,197,94,0.4); color:#86efac; font-size:0.82rem; font-weight:600; margin-bottom:14px;"></div>
+
+        <div class="field" id="moodle-col-wrap">
+          <label for="dlg-moodle-col">Columna de calificación detectada</label>
+          <select id="dlg-moodle-col" onchange="onMoodleColumnChange()"></select>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="dlg-moodle-titulo">Título en ScrollGrade</label>
+            <input type="text" id="dlg-moodle-titulo">
+          </div>
+          <div class="field">
+            <label for="dlg-moodle-tipo">Tipo</label>
+            <select id="dlg-moodle-tipo">
+              <option value="examen">📝 Examen</option>
+              <option value="tarea">📄 Tarea / Actividad</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="dlg-moodle-pts-origen">Puntaje máx. en Moodle</label>
+            <input type="number" id="dlg-moodle-pts-origen" min="1" step="any" oninput="renderMoodlePreviewTable()">
+          </div>
+          <div class="field">
+            <label for="dlg-moodle-pts-destino">Valor final en la unidad (pts)</label>
+            <input type="number" id="dlg-moodle-pts-destino" min="1" step="any" oninput="renderMoodlePreviewTable()">
+          </div>
+        </div>
+
+        <div class="recalc-box" style="display:block; margin-bottom:12px;">
+          <label>
+            <input type="checkbox" id="dlg-moodle-guion-cero" checked onchange="renderMoodlePreviewTable()">
+            <span>Registrar los alumnos con "-" (sin presentar en Moodle) como 0 (NP)</span>
+          </label>
+        </div>
+
+        <div style="max-height:220px; overflow-y:auto; border:1px solid var(--border-color); border-radius:8px;">
+          <table class="summary-table" style="font-size:0.78rem;">
+            <thead>
+              <tr>
+                <th style="width:42px;">#</th>
+                <th>Alumno</th>
+                <th style="text-align:center;">Moodle</th>
+                <th style="text-align:center; color:var(--success);">Puntaje Final</th>
+              </tr>
+            </thead>
+            <tbody id="moodle-preview-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-moodle')">Cancelar</button>
+      <button type="button" class="btn btn-success" id="btn-confirm-moodle" disabled onclick="confirmarImportarMoodle()">📥 Importar Calificaciones</button>
+    </div>
+  </dialog>
 
   <!-- MODAL NATIVO: CREAR / EDITAR TAREA Y SUBIR ZIP -->
   <dialog id="dlg-tarea" closedby="any" aria-labelledby="dlg-tarea-title">
@@ -1696,12 +1782,13 @@
       const tareasUnidad = appInfo.tareas.filter(t => t.unidad_id === currentUnidadId);
       selTarea.innerHTML = '';
       if (!tareasUnidad.length) {
-        selTarea.innerHTML = '<option value="">(Sin tareas en esta unidad)</option>';
+        selTarea.innerHTML = '<option value="">(Sin actividades en esta unidad)</option>';
       } else {
         tareasUnidad.forEach(t => {
           const opt = document.createElement('option');
           opt.value = t.id;
-          opt.textContent = `${t.titulo} (${formatScore(t.puntos_maximos)} pts)`;
+          const icon = t.tipo === 'examen' ? '📝 ' : '';
+          opt.textContent = `${icon}${t.titulo} (${formatScore(t.puntos_maximos)} pts)`;
           if (t.id === currentTareaId) opt.selected = true;
           selTarea.appendChild(opt);
         });
@@ -2375,8 +2462,9 @@
         <th>Nombre del Alumno</th>`;
 
       data.tareas.forEach(t => {
+        const icon = t.tipo === 'examen' ? '📝 ' : '';
         headRow += `<th style="text-align:center;">
-          <span class="task-col-link" onclick="jumpToTarea(${t.id})" title="Abrir esta tarea en el Feed">${escapeHtml(t.titulo)}</span><br>
+          <span class="task-col-link" onclick="jumpToTarea(${t.id})" title="Abrir en el Feed">${icon}${escapeHtml(t.titulo)}</span><br>
           <span style="font-size:0.68rem; color:var(--primary);">(Máx ${formatScore(t.puntos_maximos)})</span>
         </th>`;
       });
@@ -2481,8 +2569,11 @@
     }
 
     // =========================================================================
-    // MODALES: TAREA (CON PUNTAJE Y ZIP), UNIDAD, DOCENTE
+    // MODALES: MOODLE EXAMEN, TAREA (CON PUNTAJE Y ZIP), UNIDAD, DOCENTE
     // =========================================================================
+    let moodleSelectedFile = null;
+    let moodlePreviewData = null;
+
     function setupDropzone() {
       const dz = document.getElementById('zip-dropzone');
       dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
@@ -2494,6 +2585,184 @@
           onZipSelected(e.dataTransfer.files[0]);
         }
       });
+
+      const mdz = document.getElementById('moodle-dropzone');
+      mdz.addEventListener('dragover', (e) => { e.preventDefault(); mdz.classList.add('dragover'); });
+      mdz.addEventListener('dragleave', () => mdz.classList.remove('dragover'));
+      mdz.addEventListener('drop', (e) => {
+        e.preventDefault();
+        mdz.classList.remove('dragover');
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+          onMoodleFileSelected(e.dataTransfer.files[0]);
+        }
+      });
+    }
+
+    function openMoodleDialog() {
+      if (!currentCursoId || !appInfo.unidades.some(u => u.curso_id === currentCursoId)) {
+        showToast('Primero selecciona o crea un curso y una unidad', 'error');
+        return;
+      }
+      moodleSelectedFile = null;
+      moodlePreviewData = null;
+      document.getElementById('dlg-moodle-file').value = '';
+      document.getElementById('moodle-file-label').textContent = 'Soporta Hoja de cálculo OpenDocument (.ods), Excel (.xlsx) y CSV (.csv).';
+      document.getElementById('moodle-preview-section').style.display = 'none';
+      document.getElementById('btn-confirm-moodle').disabled = true;
+
+      const selUni = document.getElementById('dlg-moodle-unidad');
+      selUni.innerHTML = '';
+      appInfo.unidades.filter(u => u.curso_id === currentCursoId).forEach(u => {
+        const opt = document.createElement('option');
+        opt.value = u.id;
+        opt.textContent = u.nombre || `Unidad ${u.numero}`;
+        selUni.appendChild(opt);
+      });
+      if (currentUnidadId) selUni.value = currentUnidadId;
+
+      openDialog('dlg-moodle');
+    }
+
+    async function repreviewMoodleIfLoaded() {
+      if (moodleSelectedFile) {
+        await onMoodleFileSelected(moodleSelectedFile);
+      }
+    }
+
+    async function onMoodleFileSelected(file) {
+      if (!file) return;
+      const ext = file.name.toLowerCase();
+      if (!ext.endsWith('.ods') && !ext.endsWith('.xlsx') && !ext.endsWith('.csv')) {
+        showToast('Selecciona un archivo .ods, .xlsx o .csv descargado de Moodle', 'error');
+        return;
+      }
+
+      moodleSelectedFile = file;
+      const unidadId = parseInt(document.getElementById('dlg-moodle-unidad').value, 10) || currentUnidadId;
+      document.getElementById('moodle-file-label').innerHTML = `<strong style="color:var(--primary);">⏳ Analizando ${escapeHtml(file.name)}...</strong>`;
+
+      try {
+        const res = await fetch(`/api/moodle/preview?unidad_id=${unidadId}`, {
+          method: 'POST',
+          headers: { 'X-Filename': encodeURIComponent(file.name) },
+          body: file
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Error leyendo archivo de Moodle');
+
+        moodlePreviewData = data;
+        document.getElementById('moodle-file-label').innerHTML = `<strong style="color:var(--success);">✓ Archivo listo: ${escapeHtml(file.name)}</strong>`;
+
+        const colSel = document.getElementById('dlg-moodle-col');
+        colSel.innerHTML = data.columnas.map(c =>
+          `<option value="${c.col_idx}">${escapeHtml(c.titulo)} (${c.con_nota} notas • máx ${formatScore(c.max_detectado)})</option>`
+        ).join('');
+        document.getElementById('moodle-col-wrap').style.display = data.columnas.length > 1 ? 'block' : 'none';
+
+        document.getElementById('moodle-preview-section').style.display = 'block';
+        document.getElementById('btn-confirm-moodle').disabled = data.emparejados === 0;
+        onMoodleColumnChange();
+      } catch (e) {
+        document.getElementById('moodle-file-label').textContent = 'Error leyendo el archivo. Intenta de nuevo.';
+        showToast(e.message, 'error');
+      }
+    }
+
+    function onMoodleColumnChange() {
+      if (!moodlePreviewData || !moodlePreviewData.columnas.length) return;
+      const colIdx = parseInt(document.getElementById('dlg-moodle-col').value, 10);
+      const col = moodlePreviewData.columnas.find(c => c.col_idx === colIdx) || moodlePreviewData.columnas[0];
+
+      document.getElementById('dlg-moodle-titulo').value = col.titulo;
+      document.getElementById('dlg-moodle-tipo').value = col.tipo || 'examen';
+      document.getElementById('dlg-moodle-pts-origen').value = col.max_detectado;
+      document.getElementById('dlg-moodle-pts-destino').value = col.max_detectado;
+
+      let bannerText = `✓ ${moodlePreviewData.emparejados} de ${moodlePreviewData.total_alumnos_grupo} alumnos emparejados (${col.con_nota} con calificación, ${col.sin_nota} sin presentar).`;
+      if (moodlePreviewData.no_encontrados && moodlePreviewData.no_encontrados.length) {
+        bannerText += ` ⚠️ No encontrados en grupo: ${moodlePreviewData.no_encontrados.length}.`;
+      }
+      document.getElementById('moodle-match-banner').textContent = bannerText;
+      renderMoodlePreviewTable();
+    }
+
+    function renderMoodlePreviewTable() {
+      if (!moodlePreviewData) return;
+      const colKey = String(document.getElementById('dlg-moodle-col').value);
+      const ptsOrigen = parseFloat(document.getElementById('dlg-moodle-pts-origen').value) || 1;
+      const ptsDestino = parseFloat(document.getElementById('dlg-moodle-pts-destino').value) || ptsOrigen;
+      const guionCero = document.getElementById('dlg-moodle-guion-cero').checked;
+      const escala = ptsDestino / ptsOrigen;
+
+      const tbody = document.getElementById('moodle-preview-tbody');
+      tbody.innerHTML = moodlePreviewData.registros.map(r => {
+        const sc = r.scores[colKey] || { raw: '-', valor: null };
+        let finalHtml = '<span style="color:var(--text-dim);">Pendiente</span>';
+        if (sc.valor !== null) {
+          const scaled = Math.round(sc.valor * escala * 100) / 100;
+          finalHtml = `<strong style="color:var(--success);">${formatScore(scaled)}</strong>`;
+        } else if (guionCero) {
+          finalHtml = `<span style="color:#f87171;">0 (NP)</span>`;
+        }
+        return `
+          <tr>
+            <td style="font-family:var(--font-mono); color:var(--text-dim);">${String(r.numero_lista || 0).padStart(2, '0')}</td>
+            <td>${escapeHtml(r.nombre_completo)}</td>
+            <td style="font-family:var(--font-mono); text-align:center;">${escapeHtml(sc.raw || '-')}</td>
+            <td style="font-family:var(--font-mono); text-align:center;">${finalHtml}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function confirmarImportarMoodle() {
+      if (!moodlePreviewData) return;
+      const unidadId = parseInt(document.getElementById('dlg-moodle-unidad').value, 10);
+      const colKey = String(document.getElementById('dlg-moodle-col').value);
+      const titulo = document.getElementById('dlg-moodle-titulo').value.trim();
+      const tipo = document.getElementById('dlg-moodle-tipo').value;
+      const ptsOrigen = parseFloat(document.getElementById('dlg-moodle-pts-origen').value);
+      const ptsDestino = parseFloat(document.getElementById('dlg-moodle-pts-destino').value);
+      const guionCero = document.getElementById('dlg-moodle-guion-cero').checked;
+
+      if (!titulo) { showToast('Escribe un título para el examen', 'error'); return; }
+      if (!ptsOrigen || ptsOrigen <= 0 || !ptsDestino || ptsDestino <= 0) {
+        showToast('Los puntajes deben ser mayores que 0', 'error');
+        return;
+      }
+
+      const registros = moodlePreviewData.registros.map(r => ({
+        estudiante_id: r.estudiante_id,
+        valor: (r.scores[colKey] && r.scores[colKey].valor !== undefined) ? r.scores[colKey].valor : null
+      }));
+
+      const btn = document.getElementById('btn-confirm-moodle');
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/unidades/${unidadId}/importar_moodle`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            titulo,
+            tipo,
+            puntos_moodle: ptsOrigen,
+            puntos_destino: ptsDestino,
+            marcar_guion_cero: guionCero,
+            registros
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Error al importar calificaciones');
+
+        closeDialog('dlg-moodle');
+        showToast(`✓ "${data.titulo}" importado: ${data.importados} notas y ${data.sin_presentar} sin presentar.`, 'success');
+        await refreshAll({ cursoId: currentCursoId, unidadId: unidadId, tareaId: data.tarea_id });
+        await switchView('summary');
+      } catch (e) {
+        showToast(e.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
     }
 
     function onZipSelected(file) {

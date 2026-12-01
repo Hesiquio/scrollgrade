@@ -4,6 +4,14 @@
 
 ---
 
+## Novedades en v2.2
+
+- **Importador de Exámenes y Calificaciones de Moodle (`📥 + Examen Moodle`)**:
+  - Lee directamente exportaciones del libro de calificaciones de Moodle en **`.ods` (OpenDocument)**, **`.xlsx`** o **`.csv`** sin dependencias extra.
+  - Empareja a los estudiantes con máxima precisión usando **matrícula / prefijo de correo institucional** (ej. `250204031@escarcega.tecnm.mx`) y coincidencia difusa de nombres.
+  - **Vista previa antes de guardar**: permite elegir columna (si el archivo trae varias), ajustar título/tipo (`📝 Examen` o `📄 Tarea`), escalar el puntaje con **Regla de 3** si cambia el valor en la unidad y convertir automáticamente los `-` (sin presentar) en `0 (NP)`.
+  - Se integra automáticamente como columna en **`📊 Resumen Unidad`** y se suma al **`TOTAL UNIDAD`**.
+
 ## Novedades en v2.1
 
 - **Módulo de Asistencia con Puntaje Automático (`📅 Asistencia`)**:

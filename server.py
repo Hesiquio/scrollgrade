@@ -20,6 +20,8 @@ from ingest import (
     importar_asistencia_excel_a_unidad,
     calcular_puntaje_asistencia,
     ASISTENCIA_PESO,
+    previsualizar_moodle_para_unidad,
+    importar_moodle_confirmado,
 )
 
 PORT = int(os.environ.get('SCROLLGRADE_PORT', '8085'))
@@ -200,6 +202,12 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 self.handle_import_asistencia_excel(int(m_import_asist.group(1)))
                 return
 
+            if path == '/api/moodle/preview':
+                query = parse_qs(parsed.query)
+                unidad_id = int(query.get('unidad_id', [0])[0])
+                self.handle_moodle_preview(unidad_id)
+                return
+
             # Rutas JSON
             try:
                 body = self._read_json_body()
@@ -231,6 +239,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 m_grp_est = re.match(r'^/api/grupos/(\d+)/estudiantes$', path)
                 m_grp_txt = re.match(r'^/api/grupos/(\d+)/importar_texto$', path)
                 m_uni_ses = re.match(r'^/api/unidades/(\d+)/sesiones$', path)
+                m_uni_moo = re.match(r'^/api/unidades/(\d+)/importar_moodle$', path)
                 m_ses_fal = re.match(r'^/api/sesiones/(\d+)/faltas_rapidas$', path)
                 if m_grp_est:
                     self.handle_add_estudiante(int(m_grp_est.group(1)), body)
@@ -238,6 +247,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                     self.handle_import_texto(int(m_grp_txt.group(1)), body)
                 elif m_uni_ses:
                     self.handle_create_sesion(int(m_uni_ses.group(1)), body)
+                elif m_uni_moo:
+                    self.handle_importar_moodle(int(m_uni_moo.group(1)), body)
                 elif m_ses_fal:
                     self.handle_faltas_rapidas(int(m_ses_fal.group(1)), body)
                 else:
@@ -1129,7 +1140,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             return
 
         cur.execute(
-            "SELECT id, titulo, puntos_maximos FROM tareas WHERE unidad_id = ? ORDER BY id ASC",
+            "SELECT id, titulo, COALESCE(tipo, 'tarea') as tipo, puntos_maximos FROM tareas WHERE unidad_id = ? ORDER BY id ASC",
             (unidad_id,)
         )
         tareas = [dict(t) for t in cur.fetchall()]
@@ -1468,6 +1479,48 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
         self.send_json({'success': True, **report})
+
+    # ------------------------------------------------------------------
+    # IMPORTADOR DE EXÁMENES / CALIFICACIONES DE MOODLE (.ods/.xlsx/.csv)
+    # ------------------------------------------------------------------
+    def handle_moodle_preview(self, unidad_id):
+        if not unidad_id:
+            self.send_json({'error': 'unidad_id requerido'}, status=400)
+            return
+        data = self._read_binary_body()
+        filename = unquote(self.headers.get('X-Filename', 'calificaciones.ods'))
+        ext = os.path.splitext(filename)[1].lower() or '.ods'
+        with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
+            tmp.write(data)
+            tmp_path = tmp.name
+        try:
+            preview = previsualizar_moodle_para_unidad(tmp_path, filename, unidad_id)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        self.send_json({'success': True, **preview})
+
+    def handle_importar_moodle(self, unidad_id, body):
+        titulo = (body.get('titulo') or '').strip()
+        if not titulo:
+            self.send_json({'error': 'El título del examen/actividad es obligatorio'}, status=400)
+            return
+        tipo = body.get('tipo', 'examen')
+        puntos_moodle = body.get('puntos_moodle', 100.0)
+        puntos_destino = body.get('puntos_destino', puntos_moodle)
+        marcar_guion_cero = bool(body.get('marcar_guion_cero', True))
+        registros = body.get('registros') or []
+
+        report = importar_moodle_confirmado(
+            unidad_id=unidad_id,
+            titulo=titulo,
+            tipo=tipo,
+            puntos_moodle=puntos_moodle,
+            puntos_destino=puntos_destino,
+            marcar_guion_cero=marcar_guion_cero,
+            registros=registros,
+        )
+        self.send_json({'success': True, **report}, status=201)
 
 
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):

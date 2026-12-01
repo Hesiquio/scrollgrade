@@ -1,9 +1,11 @@
 import os
 import re
+import csv
 import glob
 import shutil
 import zipfile
 import subprocess
+import xml.etree.ElementTree as ET
 import openpyxl
 from db import get_connection, init_db
 
@@ -676,6 +678,372 @@ def importar_asistencia_excel_a_unidad(excel_path, unidad_id, reemplazar=True):
         'alumnos_actualizados': alumnos_actualizados,
         'registros_guardados': registros_guardados,
         'no_encontrados': no_encontrados,
+    }
+
+
+# ----------------------------------------------------------------------
+# IMPORTADOR DE EXÁMENES Y CALIFICACIONES DE MOODLE (.ods, .xlsx, .csv)
+# ----------------------------------------------------------------------
+def _leer_filas_ods(file_path):
+    ns = {
+        'table': 'urn:oasis:names:tc:opendocument:xmlns:table:1.0',
+        'text': 'urn:oasis:names:tc:opendocument:xmlns:text:1.0',
+        'office': 'urn:oasis:names:tc:opendocument:xmlns:office:1.0',
+    }
+    t_rep = '{urn:oasis:names:tc:opendocument:xmlns:table:1.0}number-columns-repeated'
+    o_type = '{urn:oasis:names:tc:opendocument:xmlns:office:1.0}value-type'
+    o_val = '{urn:oasis:names:tc:opendocument:xmlns:office:1.0}value'
+
+    with zipfile.ZipFile(file_path, 'r') as z:
+        root = ET.fromstring(z.read('content.xml'))
+
+    table = root.find('.//table:table', ns)
+    if table is None:
+        return []
+
+    rows = []
+    for row_el in table.findall('table:table-row', ns):
+        row = []
+        for cell in row_el.findall('table:table-cell', ns):
+            rep = int(cell.attrib.get(t_rep, '1'))
+            val_type = cell.attrib.get(o_type)
+            if val_type in ('float', 'percentage', 'currency') and o_val in cell.attrib:
+                val = cell.attrib.get(o_val, '')
+            else:
+                val = ' '.join(''.join(p.itertext()) for p in cell.findall('text:p', ns)).strip()
+            if val == '' and rep > 50:
+                continue
+            row.extend([val] * min(rep, 50))
+        while row and row[-1] == '':
+            row.pop()
+        if row:
+            rows.append(row)
+    return rows
+
+
+def _leer_filas_xlsx(file_path):
+    wb = openpyxl.load_workbook(file_path, data_only=True)
+    ws = wb.active
+    rows = []
+    for r in range(1, ws.max_row + 1):
+        row = []
+        for c in range(1, ws.max_column + 1):
+            v = ws.cell(r, c).value
+            if v is None:
+                row.append('')
+            elif isinstance(v, float) and v.is_integer():
+                row.append(str(int(v)))
+            else:
+                row.append(str(v).strip())
+        while row and row[-1] == '':
+            row.pop()
+        if row:
+            rows.append(row)
+    return rows
+
+
+def _leer_filas_csv(file_path):
+    raw_text = None
+    for enc in ('utf-8-sig', 'utf-8', 'latin-1'):
+        try:
+            with open(file_path, 'r', encoding=enc, newline='') as f:
+                raw_text = f.read()
+            break
+        except UnicodeDecodeError:
+            continue
+    if raw_text is None:
+        return []
+    sample = raw_text[:2048]
+    delim = ';' if sample.count(';') > sample.count(',') else ','
+    reader = csv.reader(raw_text.splitlines(), delimiter=delim)
+    return [[c.strip() for c in row] for row in reader if any(c.strip() for c in row)]
+
+
+def _limpiar_titulo_moodle(raw_header):
+    s = (raw_header or '').strip()
+    # Quitar sufijos típicos de Moodle como (Real), (Porcentaje), (Letra)
+    s = re.sub(r'\s*\((Real|Porcentaje|Percentage|Letra|Letter)\)\s*$', '', s, flags=re.IGNORECASE).strip()
+    # Quitar prefijos duplicados como "Examen:Examen ..." o "Cuestionario:Cuestionario ..."
+    s = re.sub(r'^(Examen|Cuestionario|Tarea|Actividad|Quiz)\s*:\s*(?=\1\b)', '', s, flags=re.IGNORECASE).strip()
+    # Si queda "Tarea: ...", limpiarlo de forma legible
+    s = re.sub(r'^(Tarea|Actividad)\s*:\s*', '', s, flags=re.IGNORECASE).strip()
+    return s or raw_header
+
+
+def _parse_numero_moodle(val):
+    if val is None:
+        return None
+    s = str(val).strip()
+    if not s or s in ('-', '—', 'N/A', 'NP', 'Sin calificar'):
+        return None
+    # Soportar coma decimal (ej. "32,5") o porcentaje ("85 %")
+    s_clean = s.replace('%', '').replace(',', '.').strip()
+    try:
+        return round(float(s_clean), 2)
+    except ValueError:
+        return None
+
+
+def parsear_calificaciones_moodle(file_path, filename=''):
+    """
+    Lee una exportación del libro de calificaciones de Moodle (.ods, .xlsx o .csv).
+    Detecta columnas de identidad (Nombre, Apellido(s), Número de ID, Email) y todas las columnas de puntaje.
+    """
+    ext = os.path.splitext(filename or file_path)[1].lower()
+    if ext == '.ods':
+        rows = _leer_filas_ods(file_path)
+    elif ext == '.xlsx':
+        rows = _leer_filas_xlsx(file_path)
+    elif ext == '.csv':
+        rows = _leer_filas_csv(file_path)
+    else:
+        # Autodetectar por contenido ZIP (ods vs xlsx) o texto CSV
+        if zipfile.is_zipfile(file_path):
+            with zipfile.ZipFile(file_path, 'r') as z:
+                names = set(z.namelist())
+            rows = _leer_filas_ods(file_path) if 'content.xml' in names else _leer_filas_xlsx(file_path)
+        else:
+            rows = _leer_filas_csv(file_path)
+
+    if len(rows) < 2:
+        raise ValueError('El archivo no contiene suficientes filas con calificaciones.')
+
+    headers = rows[0]
+    meta_keywords = (
+        'NOMBRE', 'APELLIDO', 'FIRST NAME', 'LAST NAME', 'SURNAME',
+        'NÚMERO DE ID', 'NUMERO DE ID', 'ID NUMBER', 'MATRICULA', 'MATRÍCULA',
+        'INSTITUCIÓN', 'INSTITUCION', 'INSTITUTION', 'DEPARTAMENTO', 'DEPARTMENT',
+        'DIRECCIÓN EMAIL', 'DIRECCION EMAIL', 'EMAIL', 'CORREO',
+        'ÚLTIMO DESCARGADO', 'ULTIMO DESCARGADO', 'LAST DOWNLOADED',
+        'TOTAL DEL CURSO', 'COURSE TOTAL', 'TOTAL DE LA CATEGOR', 'CATEGORY TOTAL'
+    )
+
+    col_nombre = None
+    col_apellido = None
+    col_id = None
+    col_email = None
+    grade_cols = []
+
+    for idx, h in enumerate(headers):
+        hu = (h or '').strip().upper()
+        if not hu:
+            continue
+        if hu in ('NOMBRE', 'FIRST NAME', 'NOMBRE(S)', 'NOMBRE COMPLETO') and col_nombre is None:
+            col_nombre = idx
+        elif any(k in hu for k in ('APELLIDO', 'LAST NAME', 'SURNAME')) and col_apellido is None:
+            col_apellido = idx
+        elif any(k in hu for k in ('NÚMERO DE ID', 'NUMERO DE ID', 'ID NUMBER', 'MATRICULA', 'MATRÍCULA')) and col_id is None:
+            col_id = idx
+        elif any(k in hu for k in ('EMAIL', 'CORREO')) and col_email is None:
+            col_email = idx
+        elif not any(k in hu for k in meta_keywords):
+            clean_title = _limpiar_titulo_moodle(h)
+            es_examen = any(k in hu for k in ('EXAMEN', 'CUESTIONARIO', 'QUIZ', 'TEST', 'EVALUACI'))
+            grade_cols.append({
+                'col_idx': idx,
+                'header_raw': h,
+                'titulo': clean_title,
+                'tipo': 'examen' if es_examen else 'tarea',
+            })
+
+    if not grade_cols:
+        raise ValueError('No se encontraron columnas de calificaciones en el archivo de Moodle.')
+
+    # Extraer filas de estudiantes
+    filas_alumnos = []
+    for r in rows[1:]:
+        nombre_part = r[col_nombre].strip() if (col_nombre is not None and col_nombre < len(r)) else ''
+        apellido_part = r[col_apellido].strip() if (col_apellido is not None and col_apellido < len(r)) else ''
+        full_name = ' '.join(f"{nombre_part} {apellido_part}".split())
+        id_val = r[col_id].strip() if (col_id is not None and col_id < len(r)) else ''
+        email_val = r[col_email].strip() if (col_email is not None and col_email < len(r)) else ''
+
+        if not full_name and not email_val and not id_val:
+            continue
+
+        # Extraer matrícula desde Número de ID o prefijo del correo institucional (ej. 250204031@escarcega.tecnm.mx)
+        matricula_candidata = id_val
+        if not matricula_candidata and '@' in email_val:
+            prefix = email_val.split('@')[0].strip()
+            if re.match(r'^[A-Za-z0-9\-]{5,}$', prefix):
+                matricula_candidata = prefix
+
+        scores_by_col = {}
+        for gc in grade_cols:
+            c_idx = gc['col_idx']
+            raw_v = r[c_idx].strip() if c_idx < len(r) else ''
+            scores_by_col[c_idx] = {
+                'raw': raw_v,
+                'valor': _parse_numero_moodle(raw_v),
+            }
+
+        filas_alumnos.append({
+            'nombre_moodle': full_name,
+            'email': email_val,
+            'matricula_candidata': matricula_candidata,
+            'scores': scores_by_col,
+        })
+
+    # Calcular puntaje máximo observado por cada columna
+    columnas_out = []
+    for gc in grade_cols:
+        c_idx = gc['col_idx']
+        vals = [f['scores'][c_idx]['valor'] for f in filas_alumnos if f['scores'][c_idx]['valor'] is not None]
+        max_obs = max(vals) if vals else 100.0
+        # Sugerencia limpia (si es entero o decimal limpio)
+        max_sugerido = int(max_obs) if float(max_obs).is_integer() else round(max_obs, 2)
+        if max_sugerido <= 0:
+            max_sugerido = 100
+        columnas_out.append({
+            'col_idx': c_idx,
+            'header_raw': gc['header_raw'],
+            'titulo': gc['titulo'],
+            'tipo': gc['tipo'],
+            'max_detectado': max_sugerido,
+            'con_nota': len(vals),
+            'sin_nota': len(filas_alumnos) - len(vals),
+        })
+
+    return {
+        'columnas': columnas_out,
+        'filas': filas_alumnos,
+    }
+
+
+def previsualizar_moodle_para_unidad(file_path, filename, unidad_id):
+    """
+    Parsea un archivo de Moodle (.ods/.xlsx/.csv) y empareja cada fila con los alumnos del grupo de la unidad.
+    """
+    parsed = parsear_calificaciones_moodle(file_path, filename)
+
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT u.id, c.grupo_id, g.codigo as grupo_codigo, m.nombre as materia_nombre
+        FROM unidades u
+        JOIN cursos c ON u.curso_id = c.id
+        JOIN grupos g ON c.grupo_id = g.id
+        JOIN materias m ON c.materia_id = m.id
+        WHERE u.id = ?
+    """, (unidad_id,))
+    u_row = cur.fetchone()
+    if not u_row:
+        conn.close()
+        raise ValueError(f"Unidad ID {unidad_id} no encontrada")
+
+    cur.execute("""
+        SELECT e.id, e.matricula, e.nombre_completo, ge.numero_lista
+        FROM grupo_estudiantes ge
+        JOIN estudiantes e ON ge.estudiante_id = e.id
+        WHERE ge.grupo_id = ?
+        ORDER BY ge.numero_lista ASC, e.nombre_completo ASC
+    """, (u_row['grupo_id'],))
+    alumnos = [dict(r) for r in cur.fetchall()]
+    conn.close()
+
+    by_matricula = {str(a['matricula']).strip().upper(): a for a in alumnos}
+
+    registros_emparejados = []
+    no_encontrados = []
+
+    for fila in parsed['filas']:
+        al = None
+        mat_cand = (fila['matricula_candidata'] or '').strip().upper()
+        if mat_cand and mat_cand in by_matricula:
+            al = by_matricula[mat_cand]
+        if not al and fila['nombre_moodle']:
+            al, _ = _match_student(fila['nombre_moodle'], alumnos)
+
+        if not al:
+            no_encontrados.append(f"{fila['nombre_moodle']} ({fila['email'] or fila['matricula_candidata']})")
+            continue
+
+        registros_emparejados.append({
+            'estudiante_id': al['id'],
+            'numero_lista': al['numero_lista'],
+            'matricula': al['matricula'],
+            'nombre_completo': al['nombre_completo'],
+            'scores': {str(k): v for k, v in fila['scores'].items()},
+        })
+
+    registros_emparejados.sort(key=lambda x: (x['numero_lista'] or 999, x['nombre_completo']))
+
+    return {
+        'unidad_id': unidad_id,
+        'grupo_codigo': u_row['grupo_codigo'],
+        'total_alumnos_grupo': len(alumnos),
+        'emparejados': len(registros_emparejados),
+        'no_encontrados': no_encontrados,
+        'columnas': parsed['columnas'],
+        'registros': registros_emparejados,
+    }
+
+
+def importar_moodle_confirmado(unidad_id, titulo, tipo, puntos_moodle, puntos_destino, marcar_guion_cero, registros):
+    """
+    Crea (o actualiza si se indica) una actividad/examen en la unidad e inserta las calificaciones de Moodle,
+    aplicando escala proporcional si puntos_destino != puntos_moodle.
+    """
+    puntos_moodle_f = float(puntos_moodle or 100.0)
+    puntos_destino_f = float(puntos_destino or puntos_moodle_f)
+    if puntos_moodle_f <= 0 or puntos_destino_f <= 0:
+        raise ValueError('Los puntajes deben ser mayores que 0')
+
+    tipo_clean = 'examen' if tipo == 'examen' else 'tarea'
+    escala = puntos_destino_f / puntos_moodle_f
+
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute(
+        "INSERT INTO tareas (unidad_id, titulo, descripcion, tipo, ponderacion, puntos_maximos) VALUES (?, ?, ?, ?, ?, ?)",
+        (unidad_id, titulo.strip(), 'Importado desde Moodle', tipo_clean, puntos_destino_f, puntos_destino_f)
+    )
+    tarea_id = cur.lastrowid
+
+    importados = 0
+    sin_presentar = 0
+
+    for reg in registros:
+        est_id = int(reg['estudiante_id'])
+        val = reg.get('valor')
+        if val is not None and val != '':
+            nota_final = round(float(val) * escala, 2)
+            estado = 'calificado'
+            obs = ''
+            importados += 1
+        elif marcar_guion_cero:
+            nota_final = 0.0
+            estado = 'no_entrego'
+            obs = 'No presentó en Moodle'
+            sin_presentar += 1
+        else:
+            nota_final = None
+            estado = 'pendiente'
+            obs = ''
+            sin_presentar += 1
+
+        cur.execute("""
+            INSERT INTO entregas (tarea_id, estudiante_id, moodle_folder, pdf_filename, total_paginas, calificacion, observaciones, estado, fecha_calificacion)
+            VALUES (?, ?, 'MOODLE_IMPORT', 'Calificación importada de Moodle', 0, ?, ?, ?, datetime('now', 'localtime'))
+            ON CONFLICT(tarea_id, estudiante_id) DO UPDATE SET
+                calificacion = excluded.calificacion,
+                observaciones = excluded.observaciones,
+                estado = excluded.estado,
+                fecha_calificacion = excluded.fecha_calificacion
+        """, (tarea_id, est_id, nota_final, obs, estado))
+
+    conn.commit()
+    conn.close()
+
+    return {
+        'tarea_id': tarea_id,
+        'unidad_id': unidad_id,
+        'titulo': titulo.strip(),
+        'tipo': tipo_clean,
+        'puntos_maximos': puntos_destino_f,
+        'importados': importados,
+        'sin_presentar': sin_presentar,
     }
 
 
