@@ -1107,6 +1107,349 @@
       color: #fbbf24;
     }
 
+    /* =========================================================================
+       MODO INMERSIVO "FLOW DECK" (RAMA versiongame)
+       ========================================================================= */
+    .btn-flow-mode {
+      background: linear-gradient(135deg, #7c3aed, #0284c7);
+      color: #fff;
+      border: 1px solid rgba(167, 139, 250, 0.55);
+      padding: 6px 13px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 0 18px rgba(124, 58, 237, 0.35);
+      transition: transform 0.15s, box-shadow 0.2s;
+    }
+    .btn-flow-mode:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 0 26px rgba(56, 189, 248, 0.55);
+    }
+
+    #flow-deck-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 180;
+      background: radial-gradient(circle at 50% 20%, #111c36 0%, #050811 72%);
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    #flow-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .flow-hud {
+      position: relative;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 10px 18px;
+      background: rgba(8, 13, 26, 0.88);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+    }
+
+    .flow-hud-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .flow-pill {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+    }
+
+    .flow-desk-stage {
+      position: relative;
+      z-index: 5;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px 24px 12px;
+      perspective: 1200px;
+    }
+
+    .flow-deck-stack {
+      position: relative;
+      width: min(940px, 95vw);
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Capas físicas del mazo 3D detrás del expediente activo */
+    .deck-layer {
+      position: absolute;
+      inset: 0;
+      border-radius: 16px;
+      background: #162033;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    #deck-layer-1 { transform: translate(8px, 8px) scale(0.988); z-index: 1; opacity: 0.85; }
+    #deck-layer-2 { transform: translate(16px, 16px) scale(0.976); z-index: 0; opacity: 0.55; }
+    #deck-layer-3 { transform: translate(24px, 24px) scale(0.964); z-index: -1; opacity: 0.3; }
+
+    .flow-active-card {
+      position: relative;
+      z-index: 4;
+      width: 100%;
+      height: 100%;
+      background: #131d31;
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      border-radius: 16px;
+      box-shadow: 0 24px 65px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+    }
+
+    .flow-active-card.card-enter {
+      animation: cardRiseIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .flow-active-card.fly-right {
+      transform: translateX(120%) rotate(11deg);
+      opacity: 0;
+    }
+
+    .flow-active-card.fly-left {
+      transform: translateX(-120%) rotate(-11deg);
+      opacity: 0;
+    }
+
+    @keyframes cardRiseIn {
+      from { transform: translateY(18px) scale(0.96); opacity: 0.2; }
+      to { transform: translateY(0) scale(1); opacity: 1; }
+    }
+
+    .flow-card-head {
+      padding: 12px 18px;
+      background: #18233a;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    .flow-stamp-toolbar {
+      padding: 7px 16px;
+      background: #0d1527;
+      border-bottom: 1px solid rgba(51, 65, 85, 0.8);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .flow-card-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 18px 22px 40px;
+      background: #070b13;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .flow-page-wrap {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .flow-page-stage {
+      position: relative;
+      display: inline-block;
+      max-width: 100%;
+      cursor: crosshair;
+      user-select: none;
+    }
+
+    .flow-stamps-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .pdf-mark {
+      position: absolute;
+      transform: translate(-50%, -50%) rotate(-6deg);
+      font-family: var(--font-mono);
+      font-weight: 800;
+      border-radius: 999px;
+      padding: 3px 9px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+      animation: markPop 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .pdf-mark-ok {
+      font-size: 1rem;
+      background: rgba(22, 163, 74, 0.92);
+      color: #fff;
+      border: 2px solid #bbf7d0;
+    }
+
+    .pdf-mark-err {
+      font-size: 0.82rem;
+      background: rgba(220, 38, 38, 0.94);
+      color: #fff;
+      border: 2px solid #fecaca;
+    }
+
+    @keyframes markPop {
+      from { transform: translate(-50%, -50%) scale(1.9) rotate(-18deg); opacity: 0; }
+      to { transform: translate(-50%, -50%) scale(1) rotate(-6deg); opacity: 1; }
+    }
+
+    /* SELLO GIGANTE DE GOMA ("PAPERS, PLEASE") */
+    .flow-giant-stamp {
+      position: absolute;
+      top: 46%;
+      left: 50%;
+      transform: translate(-50%, -50%) rotate(-12deg) scale(2.4);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 30;
+      font-family: var(--font-mono);
+      font-size: clamp(1.4rem, 3vw, 2.3rem);
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      padding: 12px 26px;
+      border-radius: 10px;
+      border: 5px solid currentColor;
+      text-transform: uppercase;
+      background: rgba(5, 8, 17, 0.78);
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.7);
+      white-space: nowrap;
+    }
+    .flow-giant-stamp.stamp-gold { color: #fbbf24; }
+    .flow-giant-stamp.stamp-pass { color: #22c55e; }
+    .flow-giant-stamp.stamp-fail { color: #ef4444; }
+    .flow-giant-stamp.slam {
+      animation: rubberSlam 0.34s cubic-bezier(0.2, 0.95, 0.3, 1.15) forwards;
+    }
+
+    @keyframes rubberSlam {
+      0% { transform: translate(-50%, -50%) rotate(-20deg) scale(2.6); opacity: 0; }
+      65% { transform: translate(-50%, -50%) rotate(-10deg) scale(0.94); opacity: 1; }
+      100% { transform: translate(-50%, -50%) rotate(-11deg) scale(1); opacity: 0.96; }
+    }
+
+    /* DOCK INFERIOR DE SELLOS FÍSICOS */
+    .flow-stamp-dock {
+      position: relative;
+      z-index: 10;
+      background: rgba(11, 17, 32, 0.94);
+      backdrop-filter: blur(12px);
+      border-top: 1px solid rgba(56, 189, 248, 0.35);
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .rubber-btn {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      font-weight: 800;
+      padding: 7px 13px;
+      border-radius: 8px;
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: transform 0.1s, filter 0.15s;
+    }
+    .rubber-btn:hover { transform: translateY(-2px); filter: brightness(1.12); }
+    .rubber-btn:active { transform: translateY(1px) scale(0.96); }
+    .rubber-gold { background: rgba(251, 191, 36, 0.18); border-color: #fbbf24; color: #fde68a; }
+    .rubber-cyan { background: rgba(56, 189, 248, 0.16); border-color: #38bdf8; color: #bae6fd; }
+    .rubber-red { background: rgba(239, 68, 68, 0.16); border-color: #ef4444; color: #fecaca; }
+
+    .score-pulse-err {
+      color: #fca5a5 !important;
+      transform: scale(1.14);
+      transition: transform 0.15s;
+    }
+
+    .flow-victory-card {
+      display: none;
+      position: relative;
+      z-index: 10;
+      margin: auto;
+      background: rgba(19, 29, 49, 0.94);
+      border: 2px solid #fbbf24;
+      border-radius: 18px;
+      padding: 36px 32px;
+      max-width: 640px;
+      width: 92vw;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 16px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+    }
+
+    .victory-stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+      gap: 10px;
+      width: 100%;
+    }
+    .victory-stat-box {
+      background: #0b1120;
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .victory-stat-box span { font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; }
+    .victory-stat-box strong { font-size: 1.05rem; font-family: var(--font-mono); color: #fde047; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .flow-active-card, .pdf-mark, .flow-giant-stamp { animation: none !important; transition: none !important; }
+    }
+
     .del-session-btn {
       background: transparent;
       border: none;
@@ -1125,7 +1468,7 @@
   <header class="topbar">
     <div class="topbar-row">
       <div class="brand-section">
-        <span class="badge-tag">ScrollGrade v2.4</span>
+        <span class="badge-tag">ScrollGrade v2.4 • Flow</span>
         <button type="button" class="docente-switcher-btn" onclick="openSwitchDocenteDialog()" title="Cambiar de docente o editar perfil">
           <span>👨‍🏫 <span id="docente-name">Cargando...</span></span>
           <span class="role-pill" id="docente-rol-badge">Admin</span>
@@ -1148,8 +1491,13 @@
         </button>
       </nav>
 
-      <div class="progress-pill">
-        Calificados: <span class="num" id="stat-calificados">0 / 0</span>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <button type="button" class="btn-flow-mode" onclick="FlowDeck.open()" title="Experiencia inmersiva: Mazo 3D + Sellos sobre PDF + Audio Flow">
+          🎮 Modo Inmersivo
+        </button>
+        <div class="progress-pill">
+          Calificados: <span class="num" id="stat-calificados">0 / 0</span>
+        </div>
       </div>
     </div>
 
@@ -1886,6 +2234,95 @@
       <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-switch-docente')">Cerrar</button>
     </div>
   </dialog>
+
+  <!-- OVERLAY MODO INMERSIVO "FLOW DECK" (Mazo 3D + Papers Please + Portal Flow) -->
+  <div id="flow-deck-overlay" aria-label="Modo Inmersivo de Calificación">
+    <canvas id="flow-canvas"></canvas>
+
+    <!-- HUD SUPERIOR -->
+    <div class="flow-hud">
+      <div class="flow-hud-group">
+        <span class="badge-tag" style="background:linear-gradient(135deg,#7c3aed,#0284c7);">🎮 FLOW DECK</span>
+        <span class="flow-pill" id="flow-deck-remaining">0 expedientes</span>
+        <select id="flow-deck-filter" class="ctx-select" style="font-size:0.76rem; padding:4px 8px;" onchange="FlowDeck.setFilter(this.value)" aria-label="Filtro del mazo">
+          <option value="pending">🃏 Solo pendientes</option>
+          <option value="all">📚 Todo el grupo</option>
+        </select>
+      </div>
+
+      <div class="flow-hud-group">
+        <span class="flow-pill" id="flow-tier-pill">Calma Nocturna • 🔥 x0</span>
+        <span class="flow-pill" id="flow-speed-pill" style="color:var(--text-muted);">⚡ Listo</span>
+      </div>
+
+      <div class="flow-hud-group">
+        <button type="button" class="btn btn-secondary btn-sm" id="flow-sound-btn" onclick="FlowDeck.toggleSound()">🔊 Audio ON</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="FlowDeck.navigate(-1)" title="Expediente anterior (←)">← Ant</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="FlowDeck.navigate(1)" title="Saltar sin calificar">Sig →</button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="FlowDeck.close()" title="Volver al Feed clásico (Esc)">✕ Salir</button>
+      </div>
+    </div>
+
+    <!-- MESA DEL ESCRITORIO CON MAZO 3D -->
+    <div class="flow-desk-stage">
+      <div class="flow-deck-stack">
+        <div class="deck-layer" id="deck-layer-3"></div>
+        <div class="deck-layer" id="deck-layer-2"></div>
+        <div class="deck-layer" id="deck-layer-1"></div>
+
+        <!-- TARJETA DEL EXPEDIENTE ACTIVO -->
+        <div class="flow-active-card" id="flow-active-card">
+          <div class="flow-card-head" id="flow-card-head"></div>
+
+          <div class="flow-stamp-toolbar">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span>🖱️ <strong style="color:#4ade80;">Clic izq</strong> = sello <strong>✓</strong></span>
+              <span>•</span>
+              <span>🖱️ <strong style="color:#f87171;">Clic der</strong> = error <strong id="flow-ded-hint">-2 pts</strong></span>
+              <select id="flow-deduction-step" class="ctx-select" style="font-size:0.74rem; padding:2px 6px;" onchange="FlowDeck.setDeductionStep(this.value)" title="Puntos que resta cada clic derecho sobre el PDF">
+                <option value="1">Resta -1</option>
+                <option value="2" selected>Resta -2</option>
+                <option value="5">Resta -5</option>
+                <option value="10">Resta -10</option>
+              </select>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn-mini" onclick="FlowDeck.undoLastStamp()" title="Deshacer último sello (Ctrl+Z)">↩ Deshacer</button>
+              <button type="button" class="btn-mini" onclick="FlowDeck.clearStamps()">🧹 Limpiar</button>
+            </div>
+          </div>
+
+          <div class="flow-card-body" id="flow-card-body"></div>
+          <div class="flow-giant-stamp" id="flow-giant-stamp"></div>
+        </div>
+
+        <!-- PANTALLA DE VICTORIA AL VACIAR EL MAZO -->
+        <div class="flow-victory-card" id="flow-victory-card">
+          <div style="font-size:2.4rem;">🏆</div>
+          <h2 style="font-size:1.45rem; color:#fde047;">¡MAZO COMPLETADO — MESA LIMPIA!</h2>
+          <p style="color:var(--text-muted); font-size:0.9rem;">Todas las entregas de tu pila ya quedaron calificadas y guardadas en SQLite.</p>
+          <div class="victory-stats-grid" id="flow-victory-stats"></div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:8px;">
+            <button type="button" class="btn btn-secondary" onclick="FlowDeck.reviewAllFromVictory()">🔄 Revisar todo el grupo</button>
+            <button type="button" class="btn btn-success" onclick="FlowDeck.close().then(() => switchView('summary'))">📊 Ver Resumen de Unidad</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- DOCK INFERIOR DE SELLOS FÍSICOS -->
+    <div class="flow-stamp-dock" id="flow-stamp-dock">
+      <div class="score-input-wrap" style="width:136px;">
+        <input type="number" id="flow-score-input" min="0" step="any" aria-label="Calificación del expediente">
+        <span id="flow-score-max-lbl">/ 100</span>
+      </div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;" id="flow-quick-stamps"></div>
+      <input type="text" id="flow-obs-input" placeholder="Observación breve (opcional)..." style="flex:1; min-width:190px; max-width:300px; background:#0b1120; border:1px solid var(--border-color); padding:8px 11px; border-radius:8px; color:#fff; font-size:0.82rem;">
+      <button type="button" class="btn btn-success" style="font-weight:800; padding:9px 18px;" onclick="FlowDeck.stampAndDispatch()" title="Estampar calificación y pasar al siguiente (Enter o →)">
+        🟥 ESTAMPAR Y DESPACHAR ↵
+      </button>
+    </div>
+  </div>
 
   <div id="toast" role="status" aria-live="polite"></div>
 
@@ -4039,7 +4476,20 @@
         .replace(/'/g, '&#039;');
     }
 
+    window.ScrollGradeAPI = {
+      getFeed: () => currentFeed,
+      getTareaId: () => currentTareaId,
+      loadFeed,
+      getSortedFeedEstudiantes,
+      formatScore,
+      formatUploadShort,
+      computeQuickChips,
+      escapeHtml,
+      showToast,
+    };
+
     window.addEventListener('DOMContentLoaded', init);
   </script>
+  <script src="/static/flow_game.js"></script>
 </body>
 </html>
