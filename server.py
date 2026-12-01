@@ -6,6 +6,7 @@ import secrets
 import tempfile
 import mimetypes
 import sqlite3
+from decimal import Decimal, ROUND_HALF_UP
 from http.cookies import SimpleCookie
 from urllib.parse import urlparse, parse_qs, unquote
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -1222,6 +1223,9 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             if asist_puntos > 0 and total_sesiones > 0:
                 suma_unidad += asist_stats['puntos']
 
+            suma_exacta = round(suma_unidad, 2)
+            suma_entera = int(Decimal(str(suma_exacta)).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+
             resumen_alumnos.append({
                 'estudiante_id': al['estudiante_id'],
                 'numero_lista': al['numero_lista'],
@@ -1229,7 +1233,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 'nombre_completo': al['nombre_completo'],
                 'notas': notas,
                 'asistencia': asist_stats,
-                'suma_unidad': round(suma_unidad, 2),
+                'suma_exacta': suma_exacta,
+                'suma_unidad': suma_entera,
                 'observaciones_resumen': ' | '.join(obs_list),
                 'completo': todas_calificadas
             })

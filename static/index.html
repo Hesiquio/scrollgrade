@@ -2506,8 +2506,12 @@
           </td>`;
         }
 
+        const totalInt = Math.round(Number(al.suma_unidad || 0));
+        const exactTitle = (al.suma_exacta !== undefined && Number(al.suma_exacta) !== totalInt)
+          ? `title="Suma exacta: ${formatScore(al.suma_exacta)}"`
+          : '';
         cells += `
-          <td class="col-total">${formatScore(al.suma_unidad)}</td>
+          <td class="col-total" ${exactTitle}>${totalInt}</td>
           <td style="color:var(--text-muted); font-size:0.78rem; max-width:260px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(al.observaciones_resumen)}">${escapeHtml(al.observaciones_resumen) || '—'}</td>
         `;
         tr.innerHTML = cells;
@@ -2527,8 +2531,8 @@
         showToast('No hay calificaciones para copiar', 'error');
         return;
       }
-      const text = currentSummaryData.alumnos.map(al => formatScore(al.suma_unidad)).join('\n');
-      copyText(text, '✓ Columna TOTAL copiada. Pégala directamente en tu Excel (ej. celda L14).');
+      const text = currentSummaryData.alumnos.map(al => String(Math.round(Number(al.suma_unidad || 0)))).join('\n');
+      copyText(text, '✓ Columna TOTAL (redondeada sin decimales) copiada. Pégala en tu Excel (ej. L14).');
     }
 
     function copyFullSummaryTSV() {
@@ -2551,7 +2555,7 @@
           return n && n.calificacion !== null ? formatScore(n.calificacion) : '';
         });
         const asistCol = showAsist ? [formatScore((al.asistencia || {}).puntos || 0)] : [];
-        lines.push([al.numero_lista || '', al.matricula, al.nombre_completo, ...scores, ...asistCol, formatScore(al.suma_unidad), al.observaciones_resumen || ''].join('\t'));
+        lines.push([al.numero_lista || '', al.matricula, al.nombre_completo, ...scores, ...asistCol, String(Math.round(Number(al.suma_unidad || 0))), al.observaciones_resumen || ''].join('\t'));
       });
       copyText(lines.join('\n'), '✓ Tabla completa copiada (formato Excel/Sheets).');
     }
