@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Visor y Calificador de Tareas - Métodos Numéricos</title>
+  <title>ScrollGrade — Revisión y Calificación Continua</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -13,94 +13,103 @@
       --bg-card: #1e293b;
       --bg-card-alt: #182234;
       --bg-sidebar: #0b1120;
+      --bg-input: #0b1120;
       --text-main: #f8fafc;
       --text-muted: #94a3b8;
       --text-dim: #64748b;
       --border-color: #334155;
       --primary: #38bdf8;
+      --primary-strong: #0284c7;
       --primary-hover: #0ea5e9;
       --success: #22c55e;
       --success-bg: rgba(34, 197, 94, 0.15);
       --warning: #f59e0b;
+      --warning-bg: rgba(245, 158, 11, 0.15);
       --danger: #ef4444;
       --danger-bg: rgba(239, 68, 68, 0.15);
       --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
       --font-mono: 'JetBrains Mono', monospace;
     }
 
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
       font-family: var(--font-sans);
       background-color: var(--bg-main);
       color: var(--text-main);
       display: flex;
+      flex-direction: column;
       height: 100vh;
       overflow: hidden;
     }
 
-    /* BARRA SUPERIOR FIJA */
+    /* HEADER PRINCIPAL */
     header.topbar {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 64px;
-      background: rgba(15, 23, 42, 0.95);
+      background: rgba(15, 23, 42, 0.96);
       backdrop-filter: blur(8px);
       border-bottom: 1px solid var(--border-color);
+      padding: 8px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 50;
+      flex-shrink: 0;
+    }
+
+    .topbar-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 20px;
-      z-index: 100;
+      gap: 12px;
+      flex-wrap: wrap;
     }
 
     .brand-section {
       display: flex;
       align-items: center;
-      gap: 16px;
+      gap: 10px;
     }
 
     .badge-tag {
-      background: #0284c7;
+      background: linear-gradient(135deg, #0284c7, #2563eb);
       color: #fff;
-      font-size: 0.75rem;
+      font-size: 0.78rem;
       font-weight: 700;
-      padding: 4px 10px;
-      border-radius: 6px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
+      padding: 5px 10px;
+      border-radius: 7px;
+      letter-spacing: 0.4px;
     }
 
-    .info-docente {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .info-docente .title {
-      font-size: 0.95rem;
-      font-weight: 600;
+    .docente-switcher-btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
       color: var(--text-main);
+      padding: 5px 11px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
       display: flex;
       align-items: center;
       gap: 8px;
+      transition: border-color 0.15s;
     }
 
-    .info-docente .subtitle {
-      font-size: 0.8rem;
-      color: var(--text-muted);
+    .docente-switcher-btn:hover { border-color: var(--primary); }
+    .docente-switcher-btn .role-pill {
+      font-size: 0.68rem;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--primary);
+      padding: 1px 6px;
+      border-radius: 4px;
+      text-transform: uppercase;
     }
 
     .nav-tabs {
       display: flex;
-      gap: 8px;
+      gap: 4px;
       background: var(--bg-card);
-      padding: 4px;
+      padding: 3px;
       border-radius: 8px;
       border: 1px solid var(--border-color);
     }
@@ -109,57 +118,100 @@
       background: transparent;
       border: none;
       color: var(--text-muted);
-      padding: 8px 16px;
-      font-size: 0.85rem;
+      padding: 6px 13px;
+      font-size: 0.82rem;
       font-weight: 600;
       border-radius: 6px;
       cursor: pointer;
-      transition: all 0.2s ease;
+      transition: all 0.15s;
       display: flex;
       align-items: center;
       gap: 6px;
     }
 
+    .nav-tab-btn:hover { color: var(--text-main); }
     .nav-tab-btn.active {
       background: var(--primary);
       color: #0f172a;
     }
 
-    .top-stats {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-    }
-
     .progress-pill {
       background: var(--bg-card);
       border: 1px solid var(--border-color);
-      padding: 6px 14px;
+      padding: 5px 12px;
       border-radius: 20px;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       font-family: var(--font-mono);
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
+    }
+    .progress-pill .num { color: var(--success); font-weight: 700; }
+
+    /* BARRA DE CONTEXTO EN CASCADA (CURSO -> UNIDAD -> TAREA) */
+    .context-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      background: #0b1120;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid #1e293b;
     }
 
-    .progress-pill span.num {
-      color: var(--success);
-      font-weight: 700;
+    .ctx-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
     }
+
+    .ctx-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      letter-spacing: 0.04em;
+    }
+
+    .ctx-select {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      font-family: var(--font-sans);
+      max-width: 260px;
+      cursor: pointer;
+    }
+    .ctx-select:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+    .btn-mini {
+      background: #1e293b;
+      border: 1px solid var(--border-color);
+      color: var(--primary);
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .btn-mini:hover { background: var(--primary-strong); color: #fff; border-color: var(--primary); }
 
     /* CONTENIDO PRINCIPAL */
     .app-layout {
       display: flex;
+      flex: 1;
+      min-height: 0;
       width: 100%;
-      height: calc(100vh - 64px);
-      margin-top: 64px;
     }
 
-    /* SIDEBAR IZQUIERDA */
+    /* SIDEBAR IZQUIERDA (SOLO EN FEED) */
     aside.sidebar {
-      width: 320px;
-      min-width: 320px;
+      width: 310px;
+      min-width: 280px;
       background: var(--bg-sidebar);
       border-right: 1px solid var(--border-color);
       display: flex;
@@ -167,10 +219,46 @@
       height: 100%;
     }
 
-    .sidebar-header {
-      padding: 16px;
+    .sidebar-task-box {
+      padding: 12px 14px;
       border-bottom: 1px solid var(--border-color);
-      font-size: 0.82rem;
+      background: #10192d;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .sidebar-task-title {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #fff;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .points-badge {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--primary);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      padding: 2px 7px;
+      border-radius: 5px;
+      white-space: nowrap;
+    }
+
+    .sidebar-task-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .sidebar-header {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-color);
+      font-size: 0.75rem;
       text-transform: uppercase;
       letter-spacing: 0.05em;
       color: var(--text-dim);
@@ -184,136 +272,117 @@
       flex: 1;
       overflow-y: auto;
       list-style: none;
-      padding: 8px;
+      padding: 6px;
     }
 
     .student-nav-item {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 10px 12px;
-      margin-bottom: 4px;
+      padding: 8px 10px;
+      margin-bottom: 3px;
       border-radius: 8px;
       cursor: pointer;
       transition: background 0.15s ease;
       border: 1px solid transparent;
     }
-
-    .student-nav-item:hover {
-      background: var(--bg-card);
-    }
-
-    .student-nav-item.active {
-      background: #1e3a5f;
-      border-color: var(--primary);
-    }
+    .student-nav-item:hover { background: var(--bg-card); }
+    .student-nav-item.active { background: #1e3a5f; border-color: var(--primary); }
 
     .student-nav-info {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       overflow: hidden;
     }
 
     .student-num {
       font-family: var(--font-mono);
-      font-size: 0.75rem;
+      font-size: 0.73rem;
       color: var(--text-dim);
       width: 22px;
+      flex-shrink: 0;
     }
 
-    .student-name-col {
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-
+    .student-name-col { display: flex; flex-direction: column; overflow: hidden; }
     .student-nav-name {
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       font-weight: 500;
       color: var(--text-main);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 175px;
+      max-width: 170px;
     }
-
-    .student-nav-mat {
-      font-size: 0.7rem;
-      font-family: var(--font-mono);
-      color: var(--text-dim);
-    }
+    .student-nav-mat { font-size: 0.68rem; font-family: var(--font-mono); color: var(--text-dim); }
 
     .student-score-badge {
       font-family: var(--font-mono);
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       font-weight: 700;
-      padding: 2px 8px;
+      padding: 2px 7px;
       border-radius: 6px;
       background: var(--bg-main);
       border: 1px solid var(--border-color);
       color: var(--text-muted);
+      flex-shrink: 0;
     }
+    .student-score-badge.graded { background: var(--success-bg); border-color: var(--success); color: var(--success); }
+    .student-score-badge.missing { background: var(--danger-bg); border-color: var(--danger); color: var(--danger); }
 
-    .student-score-badge.graded {
-      background: var(--success-bg);
-      border-color: var(--success);
-      color: var(--success);
-    }
-
-    .student-score-badge.missing {
-      background: var(--danger-bg);
-      border-color: var(--danger);
-      color: var(--danger);
-    }
-
-    /* FEED DE REVISIÓN PRINCIPAL (SCROLL CONTINUO) */
+    /* FEED CONTINUO */
     main.feed-container {
       flex: 1;
       height: 100%;
       overflow-y: auto;
       scroll-behavior: smooth;
       background: #090d16;
-      padding: 30px 40px 100px;
+      padding: 24px 32px 110px;
     }
 
-    .feed-wrapper {
-      max-width: 900px;
-      margin: 0 auto;
-    }
+    .feed-wrapper { max-width: 900px; margin: 0 auto; }
 
-    /* TARJETA DE ESTUDIANTE EN EL FEED */
+    .empty-state {
+      background: var(--bg-card);
+      border: 1px dashed var(--border-color);
+      border-radius: 14px;
+      padding: 48px 28px;
+      text-align: center;
+      margin: 40px auto;
+      max-width: 600px;
+    }
+    .empty-state h2 { font-size: 1.15rem; margin-bottom: 10px; }
+    .empty-state p { color: var(--text-muted); font-size: 0.9rem; margin-bottom: 20px; line-height: 1.5; }
+
     .student-card {
       background: var(--bg-card);
       border: 1px solid var(--border-color);
       border-radius: 14px;
-      margin-bottom: 50px;
+      margin-bottom: 44px;
       overflow: hidden;
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
     }
 
     .student-card-header {
       background: var(--bg-card-alt);
-      padding: 16px 24px;
+      padding: 14px 20px;
       border-bottom: 1px solid var(--border-color);
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
       position: sticky;
       top: 0;
       z-index: 10;
     }
 
-    .student-card-title {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
+    .student-card-title { display: flex; align-items: center; gap: 12px; }
 
     .student-index-circle {
       width: 32px;
       height: 32px;
-      background: #0284c7;
+      background: var(--primary-strong);
       color: #fff;
       border-radius: 50%;
       display: flex;
@@ -321,45 +390,39 @@
       justify-content: center;
       font-weight: 700;
       font-family: var(--font-mono);
-      font-size: 0.85rem;
+      font-size: 0.84rem;
+      flex-shrink: 0;
     }
 
-    .student-meta h2 {
-      font-size: 1.05rem;
-      font-weight: 600;
-      color: #fff;
-    }
-
-    .student-meta p {
-      font-size: 0.78rem;
-      color: var(--text-muted);
-      font-family: var(--font-mono);
-    }
+    .student-meta h2 { font-size: 1rem; font-weight: 600; color: #fff; }
+    .student-meta p { font-size: 0.76rem; color: var(--text-muted); font-family: var(--font-mono); }
 
     .file-chip {
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       background: #0f172a;
       border: 1px solid var(--border-color);
-      padding: 6px 12px;
+      padding: 5px 10px;
       border-radius: 8px;
       color: var(--primary);
       display: flex;
       align-items: center;
       gap: 6px;
+      max-width: 340px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
-    /* PÁGINAS DEL DOCUMENTO */
     .student-card-pages {
-      padding: 20px 24px;
+      padding: 18px 20px;
       background: #080c14;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 20px;
+      gap: 18px;
     }
 
     .page-wrapper {
-      position: relative;
       width: 100%;
       display: flex;
       flex-direction: column;
@@ -371,7 +434,7 @@
       font-size: 0.72rem;
       color: var(--text-dim);
       margin-bottom: 6px;
-      background: rgba(15, 23, 42, 0.8);
+      background: rgba(15, 23, 42, 0.85);
       padding: 2px 10px;
       border-radius: 12px;
       border: 1px solid var(--border-color);
@@ -383,508 +446,1124 @@
       border-radius: 6px;
       border: 1px solid #334155;
       background: #ffffff;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.6);
-      transition: transform 0.2s ease;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.55);
     }
 
     .no-submission-box {
-      padding: 50px 20px;
+      padding: 32px 20px;
       text-align: center;
-      color: var(--danger);
+      color: var(--text-muted);
     }
+    .no-submission-box.missing p { color: #f87171; font-weight: 600; }
 
-    .no-submission-box p {
-      font-size: 1.1rem;
-      font-weight: 600;
-    }
-
-    /* BARRA DE CALIFICACIÓN AL FINAL DEL DOCUMENTO */
+    /* EVALUACIÓN AL PIE DEL DOCUMENTO */
     .student-card-evaluation {
       background: #111a2e;
       border-top: 2px solid #2563eb;
-      padding: 20px 24px;
+      padding: 18px 22px;
     }
 
     .eval-row-top {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
 
     .eval-title {
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       font-weight: 700;
       color: var(--primary);
       text-transform: uppercase;
-      letter-spacing: 0.05em;
-      display: flex;
-      align-items: center;
-      gap: 6px;
+      letter-spacing: 0.04em;
     }
 
     .eval-save-status {
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       font-weight: 600;
       color: var(--success);
-      display: flex;
-      align-items: center;
-      gap: 6px;
       opacity: 0;
-      transition: opacity 0.3s ease;
+      transition: opacity 0.25s ease;
     }
+    .eval-save-status.visible { opacity: 1; }
 
-    .eval-save-status.visible {
-      opacity: 1;
-    }
-
-    .eval-inputs-container {
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    .eval-score-bar {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      flex-wrap: wrap;
-    }
+    .eval-inputs-container { display: flex; flex-direction: column; gap: 12px; }
+    .eval-score-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
     .score-input-wrap {
       display: flex;
       align-items: center;
-      background: #0b1120;
+      background: var(--bg-input);
       border: 2px solid var(--border-color);
       border-radius: 8px;
       padding: 4px 10px;
-      width: 130px;
-      transition: border-color 0.2s ease;
+      width: 145px;
+      transition: border-color 0.2s;
     }
-
-    .score-input-wrap:focus-within {
-      border-color: var(--primary);
-    }
-
+    .score-input-wrap:focus-within { border-color: var(--primary); }
     .score-input-wrap input {
       width: 100%;
       background: transparent;
       border: none;
       color: #fff;
-      font-size: 1.25rem;
+      font-size: 1.2rem;
       font-weight: 700;
       font-family: var(--font-mono);
       text-align: center;
       outline: none;
     }
-
     .score-input-wrap span {
       color: var(--text-dim);
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       font-weight: 600;
+      white-space: nowrap;
     }
 
-    .quick-chips {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-
+    .quick-chips { display: flex; gap: 6px; flex-wrap: wrap; }
     .chip-btn {
       background: #1e293b;
       border: 1px solid var(--border-color);
       color: var(--text-main);
-      padding: 6px 12px;
+      padding: 6px 11px;
       border-radius: 6px;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       font-weight: 600;
       cursor: pointer;
       font-family: var(--font-mono);
-      transition: all 0.15s ease;
+      transition: all 0.15s;
     }
-
-    .chip-btn:hover {
-      background: #334155;
-      border-color: var(--primary);
-      color: var(--primary);
-    }
-
-    .chip-btn.active-chip {
-      background: var(--primary);
-      color: #0f172a;
-      border-color: var(--primary);
-    }
-
-    .chip-btn.np-btn {
-      color: #f87171;
-    }
-
-    .chip-btn.np-btn:hover {
-      background: var(--danger-bg);
-      border-color: var(--danger);
-    }
-
-    .obs-input-wrap {
-      width: 100%;
-    }
+    .chip-btn:hover { background: #334155; border-color: var(--primary); color: var(--primary); }
+    .chip-btn.active-chip { background: var(--primary); color: #0f172a; border-color: var(--primary); }
+    .chip-btn.np-btn { color: #f87171; }
+    .chip-btn.np-btn:hover { background: var(--danger-bg); border-color: var(--danger); }
 
     .obs-input-wrap input {
       width: 100%;
-      background: #0b1120;
+      background: var(--bg-input);
       border: 1px solid var(--border-color);
-      padding: 10px 14px;
+      padding: 9px 13px;
       border-radius: 8px;
       color: var(--text-main);
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       outline: none;
-      transition: border-color 0.2s ease;
     }
+    .obs-input-wrap input:focus { border-color: var(--primary); }
 
-    .obs-input-wrap input:focus {
-      border-color: var(--primary);
-    }
+    .eval-actions { display: flex; justify-content: flex-end; gap: 10px; }
 
-    .eval-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 12px;
-      margin-top: 6px;
-    }
-
-    .btn-next-student {
-      background: #0284c7;
-      color: #fff;
+    /* BOTONES GENERALES */
+    .btn {
       border: none;
-      padding: 8px 18px;
+      padding: 8px 15px;
       border-radius: 8px;
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       font-weight: 600;
       cursor: pointer;
-      display: flex;
+      display: inline-flex;
       align-items: center;
       gap: 6px;
-      transition: background 0.2s ease;
+      transition: all 0.15s;
+      font-family: var(--font-sans);
     }
+    .btn-primary { background: var(--primary-strong); color: #fff; }
+    .btn-primary:hover { background: #0369a1; }
+    .btn-accent { background: var(--primary); color: #0f172a; }
+    .btn-accent:hover { background: var(--primary-hover); color: #fff; }
+    .btn-success { background: #16a34a; color: #fff; }
+    .btn-success:hover { background: #15803d; }
+    .btn-secondary { background: #334155; color: #f8fafc; }
+    .btn-secondary:hover { background: #475569; }
+    .btn-danger { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
+    .btn-danger:hover { background: var(--danger); color: #fff; }
+    .btn-sm { padding: 5px 10px; font-size: 0.76rem; border-radius: 6px; }
 
-    .btn-next-student:hover {
-      background: #0369a1;
-    }
-
-    /* PANTALLA DE RESUMEN Y SUMA */
-    .summary-view {
+    /* VISTA RESUMEN Y SUMA DE UNIDAD (CON TABLA RESPONSIVA MODERNA) */
+    .summary-view, .manage-view {
       display: none;
       flex: 1;
       height: 100%;
       overflow-y: auto;
-      padding: 30px 50px;
+      padding: 24px 32px 60px;
       background: var(--bg-main);
     }
 
-    .summary-card {
-      max-width: 1100px;
-      margin: 0 auto;
+    .panel-card {
+      max-width: 1200px;
+      margin: 0 auto 24px;
       background: var(--bg-card);
       border: 1px solid var(--border-color);
       border-radius: 12px;
-      padding: 24px;
+      padding: 22px;
     }
 
     .summary-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 20px;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
       border-bottom: 1px solid var(--border-color);
-      padding-bottom: 16px;
+      padding-bottom: 14px;
     }
 
-    .btn-copy-excel {
-      background: #16a34a;
-      color: #fff;
-      border: none;
-      padding: 10px 20px;
+    .table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      max-block-size: min(650px, 72vh);
+      border: 1px solid var(--border-color);
       border-radius: 8px;
-      font-size: 0.9rem;
-      font-weight: 700;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      transition: background 0.2s ease;
+      container-type: inline-size;
     }
-
-    .btn-copy-excel:hover {
-      background: #15803d;
-    }
+    .table-wrapper:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
     table.summary-table {
       width: 100%;
-      border-collapse: collapse;
-      font-size: 0.85rem;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 0.84rem;
+    }
+
+    table.summary-table caption {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    table.summary-table thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
     }
 
     table.summary-table th, table.summary-table td {
-      padding: 12px 14px;
+      padding: 10px 13px;
       text-align: left;
       border-bottom: 1px solid var(--border-color);
+      white-space: nowrap;
     }
 
-    table.summary-table th {
+    table.summary-table thead th {
       background: var(--bg-card-alt);
       color: var(--text-muted);
       font-weight: 600;
       text-transform: uppercase;
-      font-size: 0.75rem;
-      letter-spacing: 0.05em;
+      font-size: 0.72rem;
+      letter-spacing: 0.04em;
     }
 
-    table.summary-table tr:hover {
-      background: rgba(255, 255, 255, 0.02);
+    table.summary-table tbody th {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+      background: var(--bg-card);
+      font-weight: 500;
+      border-right: 1px solid rgba(51, 65, 85, 0.7);
+    }
+
+    table.summary-table tbody tr:hover td,
+    table.summary-table tbody tr:hover th {
+      background: #233046;
     }
 
     .col-total {
       font-family: var(--font-mono);
       font-weight: 700;
-      font-size: 1rem;
+      font-size: 0.98rem;
       color: var(--success);
-      text-align: center;
+      text-align: center !important;
+      background: rgba(34, 197, 94, 0.06);
     }
 
-    /* MODAL DE EDICIÓN DE DOCENTE */
-    .modal-overlay {
-      display: none;
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background: rgba(0, 0, 0, 0.7);
-      backdrop-filter: blur(4px);
-      z-index: 200;
-      align-items: center;
-      justify-content: center;
+    .task-col-link {
+      color: var(--primary);
+      cursor: pointer;
+      text-decoration: underline dotted;
     }
 
-    .modal-box {
+    /* VISTA GESTIONAR */
+    .manage-container { max-width: 1180px; margin: 0 auto; }
+
+    .subtabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+
+    .subtab-btn {
       background: var(--bg-card);
       border: 1px solid var(--border-color);
-      border-radius: 12px;
-      padding: 24px;
-      width: 420px;
-    }
-
-    .modal-box h3 {
-      margin-bottom: 16px;
-      font-size: 1.1rem;
-    }
-
-    .modal-field {
-      margin-bottom: 14px;
-    }
-
-    .modal-field label {
-      display: block;
-      font-size: 0.8rem;
       color: var(--text-muted);
-      margin-bottom: 6px;
-    }
-
-    .modal-field input {
-      width: 100%;
-      background: #0b1120;
-      border: 1px solid var(--border-color);
-      padding: 8px 12px;
-      border-radius: 6px;
-      color: #fff;
-    }
-
-    .modal-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 10px;
-      margin-top: 20px;
-    }
-
-    /* TOAST DE NOTIFICACIÓN */
-    #toast {
-      position: fixed;
-      bottom: 24px;
-      right: 24px;
-      background: #1e293b;
-      border: 1px solid var(--border-color);
-      color: #fff;
-      padding: 12px 20px;
+      padding: 9px 16px;
       border-radius: 8px;
       font-size: 0.85rem;
       font-weight: 600;
-      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
-      transform: translateY(100px);
-      opacity: 0;
-      transition: all 0.3s ease;
-      z-index: 300;
+      cursor: pointer;
+    }
+    .subtab-btn.active {
+      background: #1e3a5f;
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .manage-section { display: none; }
+    .manage-section.active { display: block; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 20px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+    .field label { font-size: 0.78rem; color: var(--text-muted); font-weight: 600; }
+    .field input, .field select, .field textarea {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border-color);
+      padding: 9px 11px;
+      border-radius: 7px;
+      color: var(--text-main);
+      font-size: 0.85rem;
+      font-family: var(--font-sans);
+    }
+    .field input:focus, .field select:focus, .field textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+
+    .item-list { display: flex; flex-direction: column; gap: 10px; }
+    .item-row {
+      background: var(--bg-card-alt);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 13px 16px;
       display: flex;
+      justify-content: space-between;
       align-items: center;
-      gap: 8px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .item-row-info h4 { font-size: 0.92rem; color: #fff; margin-bottom: 3px; }
+    .item-row-info p { font-size: 0.78rem; color: var(--text-muted); }
+    .item-row-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+    .pill {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-family: var(--font-mono);
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: #0f172a;
+      border: 1px solid var(--border-color);
+      color: var(--text-muted);
+    }
+    .pill-blue { color: var(--primary); border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.1); }
+    .pill-green { color: var(--success); border-color: rgba(34, 197, 94, 0.4); background: var(--success-bg); }
+    .pill-warn { color: var(--warning); border-color: rgba(245, 158, 11, 0.4); background: var(--warning-bg); }
+
+    .dropzone {
+      border: 2px dashed var(--border-color);
+      border-radius: 10px;
+      padding: 18px;
+      text-align: center;
+      background: #0b1120;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--primary);
+      background: rgba(56, 189, 248, 0.06);
+    }
+    .dropzone p { font-size: 0.84rem; color: var(--text-muted); margin-top: 6px; }
+
+    /* DIALOGOS NATIVOS (MODERN WEB GUIDANCE) */
+    dialog {
+      margin: auto;
+      padding: 0;
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      background: var(--bg-card);
+      color: var(--text-main);
+      width: min(520px, 94vw);
+      max-height: 90vh;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
     }
 
-    #toast.show {
-      transform: translateY(0);
-      opacity: 1;
+    dialog:modal {
+      overscroll-behavior: contain;
     }
 
-    #toast.success {
-      border-color: var(--success);
-      color: var(--success);
+    dialog::backdrop {
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(4px);
+      overflow: hidden;
+      overscroll-behavior: contain;
     }
+
+    .dialog-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--bg-card-alt);
+    }
+    .dialog-header h1 { font-size: 1.05rem; font-weight: 700; }
+
+    .dialog-close-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      font-size: 1.15rem;
+      width: 30px;
+      height: 30px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .dialog-close-btn:hover { background: #334155; color: #fff; }
+
+    .dialog-body {
+      padding: 20px;
+      overflow-y: auto;
+      max-height: 70vh;
+    }
+
+    .dialog-footer {
+      padding: 14px 20px;
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      background: var(--bg-card-alt);
+    }
+
+    /* TOAST */
+    #toast {
+      position: fixed;
+      bottom: 22px;
+      right: 22px;
+      background: #1e293b;
+      border: 1px solid var(--border-color);
+      color: #fff;
+      padding: 12px 18px;
+      border-radius: 9px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+      transform: translateY(110px);
+      opacity: 0;
+      transition: all 0.28s ease;
+      z-index: 300;
+      max-width: 440px;
+    }
+    #toast.show { transform: translateY(0); opacity: 1; }
+    #toast.success { border-color: var(--success); color: var(--success); }
+    #toast.error { border-color: var(--danger); color: #fca5a5; }
+
+    .helper-text { font-size: 0.76rem; color: var(--text-muted); line-height: 1.4; }
   </style>
 </head>
 <body>
 
-  <!-- HEADER FIJO -->
+  <!-- BARRA SUPERIOR -->
   <header class="topbar">
-    <div class="brand-section">
-      <span class="badge-tag">ITSE • ISC</span>
-      <div class="info-docente">
-        <div class="title">
-          <span id="docente-name">Hesiquio Zarate Landa</span>
-          <button onclick="openDocenteModal()" style="background:none; border:none; cursor:pointer; color:var(--text-muted); font-size:0.85rem;" title="Editar docente">✏️</button>
-        </div>
-        <div class="subtitle" id="materia-grupo-info">Métodos Numéricos • Grupo ISMA-3 • Unidad 1</div>
+    <div class="topbar-row">
+      <div class="brand-section">
+        <span class="badge-tag">ScrollGrade v2</span>
+        <button type="button" class="docente-switcher-btn" onclick="openSwitchDocenteDialog()" title="Cambiar de docente o editar perfil">
+          <span>👨‍🏫 <span id="docente-name">Cargando...</span></span>
+          <span class="role-pill" id="docente-rol-badge">Admin</span>
+          <span style="color:var(--text-dim);">▾</span>
+        </button>
+      </div>
+
+      <nav class="nav-tabs" aria-label="Vistas principales">
+        <button type="button" class="nav-tab-btn active" id="tab-btn-feed" onclick="switchView('feed')">
+          📜 Feed de Revisión
+        </button>
+        <button type="button" class="nav-tab-btn" id="tab-btn-summary" onclick="switchView('summary')">
+          📊 Resumen Unidad
+        </button>
+        <button type="button" class="nav-tab-btn" id="tab-btn-manage" onclick="switchView('manage')">
+          ⚙️ Gestionar
+        </button>
+      </nav>
+
+      <div class="progress-pill">
+        Calificados: <span class="num" id="stat-calificados">0 / 0</span>
       </div>
     </div>
 
-    <div class="nav-tabs">
-      <button class="nav-tab-btn active" id="tab-btn-feed" onclick="switchView('feed')">
-        📜 Feed de Revisión
-      </button>
-      <button class="nav-tab-btn" id="tab-btn-summary" onclick="switchView('summary')">
-        📊 Resumen y Suma de Unidad
-      </button>
-    </div>
+    <!-- SELECTORES EN CASCADA: CURSO -> UNIDAD -> TAREA -->
+    <div class="context-bar">
+      <div class="ctx-group">
+        <span class="ctx-label">Curso:</span>
+        <select id="sel-curso" class="ctx-select" onchange="onSelectCurso(this.value)" aria-label="Seleccionar curso"></select>
+        <button type="button" class="btn-mini" onclick="openManageCursos()" title="Asignar nueva materia o grupo">+ Curso</button>
+      </div>
 
-    <div class="top-stats">
-      <div class="progress-pill">
-        Calificados: <span class="num" id="stat-calificados">0 / 22</span>
+      <div class="ctx-group">
+        <span class="ctx-label">Unidad:</span>
+        <select id="sel-unidad" class="ctx-select" onchange="onSelectUnidad(this.value)" aria-label="Seleccionar unidad"></select>
+        <button type="button" class="btn-mini" onclick="openUnidadDialog()" title="Agregar otra unidad temática">+ Unidad</button>
+      </div>
+
+      <div class="ctx-group">
+        <span class="ctx-label">Tarea:</span>
+        <select id="sel-tarea" class="ctx-select" onchange="onSelectTarea(this.value)" aria-label="Seleccionar tarea"></select>
+        <button type="button" class="btn-mini" onclick="openTareaDialog()" title="Agregar otra tarea con puntaje particular y ZIP">+ Tarea</button>
       </div>
     </div>
   </header>
 
   <!-- CONTENEDOR PRINCIPAL -->
   <div class="app-layout">
-    
-    <!-- BARRA LATERAL (LISTA DE ESTUDIANTES) -->
-    <aside class="sidebar">
-      <div class="sidebar-header">
-        <span>Lista de Alumnos (ISMA-3)</span>
-        <span id="sidebar-count">22 alumnos</span>
-      </div>
-      <ul class="student-nav-list" id="student-nav-list">
-        <!-- Renderizado dinámico -->
-      </ul>
-    </aside>
 
-    <!-- ÁREA 1: FEED CONTINUO (SCROLL) -->
-    <main class="feed-container" id="feed-container">
-      <div class="feed-wrapper" id="feed-wrapper">
-        <!-- Tarjetas dinámicas de estudiantes -->
-      </div>
-    </main>
-
-    <!-- ÁREA 2: RESUMEN Y SUMA PARA EXCEL -->
-    <section class="summary-view" id="summary-view">
-      <div class="summary-card">
-        <div class="summary-header">
-          <div>
-            <h2 style="font-size:1.2rem; color:#fff; margin-bottom:4px;">Resumen de Calificaciones - Unidad 1</h2>
-            <p style="color:var(--text-muted); font-size:0.82rem;">Suma acumulada por alumno. Listo para copiar y pegar en tu Excel.</p>
-          </div>
-          <button class="btn-copy-excel" onclick="copyTotalsColumn()">
-            📋 Copiar Columna para Excel (L14:L35)
+    <!-- SIDEBAR (LISTA DE ALUMNOS EN MODO FEED) -->
+    <aside class="sidebar" id="feed-sidebar">
+      <div class="sidebar-task-box" id="sidebar-task-box">
+        <div class="sidebar-task-title">
+          <span id="sidebar-tarea-titulo">Sin tarea seleccionada</span>
+          <span class="points-badge" id="sidebar-tarea-puntos">0 pts</span>
+        </div>
+        <div class="sidebar-task-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-edit-current-tarea" onclick="openTareaDialog(currentTareaId)">
+            ✏️ Editar / Subir ZIP
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="openTareaDialog()">
+            ➕ Otra Tarea
           </button>
         </div>
+      </div>
 
-        <table class="summary-table">
-          <thead>
-            <tr>
-              <th style="width: 50px;">No.</th>
-              <th style="width: 110px;">Matrícula</th>
-              <th>Nombre del Alumno</th>
-              <th style="width: 180px;">Problemario (AE1, CD1.1)</th>
-              <th style="width: 140px; text-align:center;">TOTAL UNIDAD</th>
-              <th>Observación</th>
-            </tr>
-          </thead>
-          <tbody id="summary-table-body">
-            <!-- Rellenado dinámico -->
-          </tbody>
-        </table>
+      <div class="sidebar-header">
+        <span id="sidebar-grupo-label">Lista de Alumnos</span>
+        <span id="sidebar-count">0 alumnos</span>
+      </div>
+      <ul class="student-nav-list" id="student-nav-list"></ul>
+    </aside>
+
+    <!-- VISTA 1: FEED CONTINUO -->
+    <main class="feed-container" id="feed-container">
+      <div class="feed-wrapper" id="feed-wrapper"></div>
+    </main>
+
+    <!-- VISTA 2: RESUMEN Y SUMA DE UNIDAD -->
+    <section class="summary-view" id="summary-view">
+      <div class="panel-card">
+        <div class="summary-header">
+          <div>
+            <h2 id="summary-title" style="font-size:1.15rem; color:#fff; margin-bottom:4px;">Resumen de Unidad</h2>
+            <p id="summary-subtitle" style="color:var(--text-muted); font-size:0.82rem;"></p>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary" onclick="copyFullSummaryTSV()">
+              📑 Copiar Tabla Completa
+            </button>
+            <button type="button" class="btn btn-success" onclick="copyTotalsColumn()">
+              📋 Copiar Columna TOTAL para Excel
+            </button>
+          </div>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="summary-table-caption" class="table-wrapper">
+          <table class="summary-table">
+            <caption id="summary-table-caption">Resumen de calificaciones acumuladas por unidad</caption>
+            <thead id="summary-table-head"></thead>
+            <tbody id="summary-table-body"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 
+    <!-- VISTA 3: GESTIÓN INTEGRAL (CURSOS, MATERIAS, GRUPOS, DOCENTES) -->
+    <section class="manage-view" id="manage-view">
+      <div class="manage-container">
+        <div class="subtabs" role="tablist">
+          <button type="button" class="subtab-btn active" id="subtab-cursos" onclick="switchManageTab('cursos')">
+            🎓 Mis Cursos (Materia + Grupo)
+          </button>
+          <button type="button" class="subtab-btn" id="subtab-materias" onclick="switchManageTab('materias')">
+            📚 Materias
+          </button>
+          <button type="button" class="subtab-btn" id="subtab-grupos" onclick="switchManageTab('grupos')">
+            👥 Grupos y Alumnos
+          </button>
+          <button type="button" class="subtab-btn" id="subtab-docentes" onclick="switchManageTab('docentes')">
+            👨‍🏫 Docentes / Usuarios
+          </button>
+        </div>
+
+        <!-- SUBTAB 1: MIS CURSOS -->
+        <div class="manage-section active" id="manage-cursos">
+          <div class="panel-card">
+            <h3 style="margin-bottom:6px; font-size:1rem;">Asignar Materia a un Grupo</h3>
+            <p class="helper-text" style="margin-bottom:14px;">
+              Puedes asignar <strong>otra materia al mismo grupo</strong> (ej. ISMA-3) y todos sus alumnos se reutilizan automáticamente sin duplicarlos.
+            </p>
+            <div class="form-grid">
+              <div class="field">
+                <label for="curso-materia-sel">Materia</label>
+                <select id="curso-materia-sel"></select>
+              </div>
+              <div class="field">
+                <label for="curso-grupo-sel">Grupo (con su lista de alumnos)</label>
+                <select id="curso-grupo-sel"></select>
+              </div>
+              <div class="field">
+                <label for="curso-periodo-inp">Periodo Escolar</label>
+                <input type="text" id="curso-periodo-inp" placeholder="Ej. Agosto 2026 - Enero 2027" value="Agosto 2026 - Enero 2027">
+              </div>
+            </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary" onclick="crearCurso()">➕ Crear Curso (con Unidad 1)</button>
+              <button type="button" class="btn btn-secondary" onclick="switchManageTab('materias')">+ Crear Materia primero</button>
+              <button type="button" class="btn btn-secondary" onclick="switchManageTab('grupos')">+ Crear Grupo nuevo</button>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <h3 style="margin-bottom:14px; font-size:1rem;">Cursos de <span id="manage-cursos-docente"></span></h3>
+            <div class="item-list" id="lista-cursos"></div>
+          </div>
+        </div>
+
+        <!-- SUBTAB 2: MATERIAS -->
+        <div class="manage-section" id="manage-materias">
+          <div class="grid-2">
+            <div class="panel-card" style="margin:0;">
+              <h3 style="margin-bottom:12px; font-size:1rem;">➕ Agregar Nueva Materia</h3>
+              <div class="field">
+                <label for="mat-codigo-inp">Clave / Código (opcional)</label>
+                <input type="text" id="mat-codigo-inp" placeholder="Ej. AED-1026, SCC-1017">
+              </div>
+              <div class="field">
+                <label for="mat-nombre-inp">Nombre de la Materia</label>
+                <input type="text" id="mat-nombre-inp" placeholder="Ej. Estructura de Datos">
+              </div>
+              <button type="button" class="btn btn-primary" onclick="crearMateria()">Guardar Materia</button>
+            </div>
+
+            <div class="panel-card" style="margin:0;">
+              <h3 style="margin-bottom:12px; font-size:1rem;">Catálogo de Materias</h3>
+              <div class="item-list" id="lista-materias"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBTAB 3: GRUPOS Y ALUMNOS -->
+        <div class="manage-section" id="manage-grupos">
+          <div class="grid-2">
+            <div class="panel-card" style="margin:0;">
+              <h3 style="margin-bottom:12px; font-size:1rem;">➕ Crear Nuevo Grupo</h3>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="grp-codigo-inp">Código del Grupo</label>
+                  <input type="text" id="grp-codigo-inp" placeholder="Ej. ISC-5, ISMA-4">
+                </div>
+                <div class="field">
+                  <label for="grp-periodo-inp">Periodo</label>
+                  <input type="text" id="grp-periodo-inp" value="Agosto 2026 - Enero 2027">
+                </div>
+              </div>
+              <div class="field">
+                <label for="grp-carrera-inp">Carrera (opcional)</label>
+                <input type="text" id="grp-carrera-inp" placeholder="Ej. Ing. en Sistemas Computacionales">
+              </div>
+              <div class="field">
+                <label for="grp-alumnos-txt">Pegar lista inicial de alumnos (opcional)</label>
+                <textarea id="grp-alumnos-txt" rows="4" placeholder="Pega directo desde Excel (Matrícula [Tab] Nombre completo)&#10;250204001	PEREZ LOPEZ ANA&#10;250204002	GARCIA RUIZ LUIS"></textarea>
+              </div>
+              <button type="button" class="btn btn-primary" onclick="crearGrupo()">Crear Grupo</button>
+
+              <hr style="border:none; border-top:1px solid var(--border-color); margin:20px 0;">
+              <h3 style="margin-bottom:10px; font-size:0.95rem;">Grupos Registrados</h3>
+              <div class="item-list" id="lista-grupos"></div>
+            </div>
+
+            <div class="panel-card" style="margin:0;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:14px; flex-wrap:wrap;">
+                <h3 style="font-size:1rem;">Estudiantes del Grupo: <span id="grp-detail-name" style="color:var(--primary);">Selecciona un grupo</span></h3>
+                <span class="pill pill-blue" id="grp-detail-count">0 alumnos</span>
+              </div>
+
+              <div id="grp-detail-tools" style="display:none;">
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+                  <label class="btn btn-success btn-sm" style="cursor:pointer;">
+                    📂 Importar desde Excel (.xlsx)
+                    <input type="file" id="grp-excel-file" accept=".xlsx" style="display:none;" onchange="importarExcelGrupo(this)">
+                  </label>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="togglePasteBox()">
+                    📋 Pegar lista (Excel / CSV)
+                  </button>
+                </div>
+
+                <div id="grp-paste-box" style="display:none; margin-bottom:14px; background:#0b1120; padding:12px; border-radius:8px; border:1px solid var(--border-color);">
+                  <div class="field">
+                    <label for="grp-paste-textarea">Pega líneas con Matrícula y Nombre (separados por Tab o coma)</label>
+                    <textarea id="grp-paste-textarea" rows="4" placeholder="250204031	AVILEZ HUCHIN DIEGO GADIEL"></textarea>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="importarTextoGrupo()">Cargar Alumnos</button>
+                </div>
+
+                <div class="form-grid" style="margin-bottom:10px;">
+                  <div class="field" style="margin:0;">
+                    <label for="add-est-mat">Matrícula</label>
+                    <input type="text" id="add-est-mat" placeholder="250204099">
+                  </div>
+                  <div class="field" style="margin:0;">
+                    <label for="add-est-nom">Nombre Completo</label>
+                    <input type="text" id="add-est-nom" placeholder="APELLIDOS NOMBRES">
+                  </div>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" style="margin-bottom:16px;" onclick="agregarAlumnoManual()">➕ Agregar Alumno</button>
+
+                <div style="max-height:360px; overflow-y:auto; border:1px solid var(--border-color); border-radius:8px;">
+                  <table class="summary-table" style="font-size:0.8rem;">
+                    <thead>
+                      <tr>
+                        <th style="width:45px;">#</th>
+                        <th style="width:105px;">Matrícula</th>
+                        <th>Nombre</th>
+                        <th style="width:65px;"></th>
+                      </tr>
+                    </thead>
+                    <tbody id="grp-estudiantes-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBTAB 4: DOCENTES Y USUARIOS -->
+        <div class="manage-section" id="manage-docentes">
+          <div class="grid-2">
+            <div class="panel-card" style="margin:0;">
+              <h3 style="margin-bottom:8px; font-size:1rem;">➕ Agregar Nuevo Docente / Usuario</h3>
+              <p class="helper-text" style="margin-bottom:14px;">
+                Cada docente tiene sus propios cursos, unidades y calificaciones separadas. La contraseña es <strong>opcional</strong>: déjala vacía para cambio rápido local, o configúrala si comparten equipo/red.
+              </p>
+              <div class="field">
+                <label for="doc-new-nombre">Nombre Completo</label>
+                <input type="text" id="doc-new-nombre" placeholder="Ej. Dra. María Elena López">
+              </div>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="doc-new-usuario">Usuario (login)</label>
+                  <input type="text" id="doc-new-usuario" placeholder="Ej. mlopez">
+                </div>
+                <div class="field">
+                  <label for="doc-new-rol">Rol</label>
+                  <select id="doc-new-rol">
+                    <option value="docente">Docente</option>
+                    <option value="admin">Administrador</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="doc-new-inst">Institución</label>
+                <input type="text" id="doc-new-inst" value="Instituto Tecnológico Superior de Escárcega (ITSE)">
+              </div>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="doc-new-email">Correo (opcional)</label>
+                  <input type="email" id="doc-new-email" placeholder="docente@institucion.edu.mx">
+                </div>
+                <div class="field">
+                  <label for="doc-new-pass">Contraseña (opcional)</label>
+                  <input type="password" id="doc-new-pass" placeholder="Dejar vacía si no requiere">
+                </div>
+              </div>
+              <button type="button" class="btn btn-primary" onclick="crearDocente()">Crear Docente</button>
+            </div>
+
+            <div class="panel-card" style="margin:0;">
+              <h3 style="margin-bottom:12px; font-size:1rem;">Docentes Registrados</h3>
+              <div class="item-list" id="lista-docentes"></div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
   </div>
 
-  <!-- MODAL EDITAR DOCENTE -->
-  <div class="modal-overlay" id="docente-modal">
-    <div class="modal-box">
-      <h3>Datos del Docente</h3>
-      <div class="modal-field">
-        <label>Nombre del Docente</label>
-        <input type="text" id="input-docente-nombre" value="Hesiquio Zarate Landa">
+  <!-- MODAL NATIVO: CREAR / EDITAR TAREA Y SUBIR ZIP -->
+  <dialog id="dlg-tarea" closedby="any" aria-labelledby="dlg-tarea-title">
+    <div class="dialog-header">
+      <h1 id="dlg-tarea-title">Nueva Tarea</h1>
+      <button type="button" class="dialog-close-btn" onclick="closeDialog('dlg-tarea')" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="dialog-body">
+      <input type="hidden" id="dlg-tarea-id">
+      <div class="field">
+        <label for="dlg-tarea-unidad">Unidad Temática</label>
+        <select id="dlg-tarea-unidad"></select>
       </div>
-      <div class="modal-field">
-        <label>Institución</label>
-        <input type="text" id="input-docente-inst" value="Instituto Tecnológico Superior de Escárcega (ITSE)">
+      <div class="field">
+        <label for="dlg-tarea-titulo">Título de la Tarea / Evidencia</label>
+        <input type="text" id="dlg-tarea-titulo" placeholder="Ej. Práctica 2: Método de Newton-Raphson" autofocus>
       </div>
-      <div class="modal-actions">
-        <button onclick="closeDocenteModal()" style="background:#334155; border:none; color:#fff; padding:8px 16px; border-radius:6px; cursor:pointer;">Cancelar</button>
-        <button onclick="saveDocente()" style="background:var(--primary); border:none; color:#0f172a; font-weight:700; padding:8px 16px; border-radius:6px; cursor:pointer;">Guardar</button>
+      <div class="form-grid">
+        <div class="field">
+          <label for="dlg-tarea-puntos">Puntaje Máximo (valor en la unidad)</label>
+          <input type="number" id="dlg-tarea-puntos" min="1" max="1000" step="0.5" value="30">
+        </div>
+        <div class="field">
+          <label>Valores rápidos de puntaje</label>
+          <div style="display:flex; gap:5px; flex-wrap:wrap; padding-top:4px;">
+            <button type="button" class="btn-mini" onclick="document.getElementById('dlg-tarea-puntos').value=10">10</button>
+            <button type="button" class="btn-mini" onclick="document.getElementById('dlg-tarea-puntos').value=20">20</button>
+            <button type="button" class="btn-mini" onclick="document.getElementById('dlg-tarea-puntos').value=25">25</button>
+            <button type="button" class="btn-mini" onclick="document.getElementById('dlg-tarea-puntos').value=30">30</button>
+            <button type="button" class="btn-mini" onclick="document.getElementById('dlg-tarea-puntos').value=40">40</button>
+            <button type="button" class="btn-mini" onclick="document.getElementById('dlg-tarea-puntos').value=50">50</button>
+            <button type="button" class="btn-mini" onclick="document.getElementById('dlg-tarea-puntos').value=100">100</button>
+          </div>
+        </div>
+      </div>
+      <div class="field">
+        <label for="dlg-tarea-desc">Descripción / Criterios breves (opcional)</label>
+        <input type="text" id="dlg-tarea-desc" placeholder="Ej. Incluye código, tabla de iteraciones y conclusión">
+      </div>
+
+      <div class="field">
+        <label>Archivo ZIP de entregas (opcional — Moodle, Classroom o PDFs)</label>
+        <div class="dropzone" id="zip-dropzone" onclick="document.getElementById('dlg-tarea-zip').click()">
+          <strong>📦 Haz clic o arrastra un archivo .zip aquí</strong>
+          <p id="zip-selected-label">Si es examen presencial o actividad sin PDF, puedes dejarlo vacío y calificar directo.</p>
+          <input type="file" id="dlg-tarea-zip" accept=".zip" style="display:none;" onchange="onZipSelected(this.files[0])">
+        </div>
+      </div>
+
+      <div id="dlg-tarea-progress" style="display:none; padding:10px 12px; background:rgba(56,189,248,0.1); border:1px solid var(--primary); border-radius:8px; font-size:0.82rem; color:var(--primary);">
+        ⏳ Extrayendo ZIP y renderizando páginas PDF... esto toma unos segundos.
       </div>
     </div>
-  </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-danger" id="btn-delete-tarea-dlg" style="margin-right:auto; display:none;" onclick="eliminarTareaDesdeModal()">🗑 Eliminar</button>
+      <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-tarea')">Cancelar</button>
+      <button type="button" class="btn btn-primary" id="btn-save-tarea" onclick="guardarTarea()">Guardar Tarea</button>
+    </div>
+  </dialog>
 
-  <!-- TOAST NOTIFICACIÓN -->
-  <div id="toast">Notificación</div>
+  <!-- MODAL NATIVO: CREAR UNIDAD TEMÁTICA -->
+  <dialog id="dlg-unidad" closedby="any" aria-labelledby="dlg-unidad-title">
+    <div class="dialog-header">
+      <h1 id="dlg-unidad-title">Nueva Unidad Temática</h1>
+      <button type="button" class="dialog-close-btn" onclick="closeDialog('dlg-unidad')" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="dialog-body">
+      <div class="form-grid">
+        <div class="field">
+          <label for="dlg-uni-num">Número de Unidad</label>
+          <input type="number" id="dlg-uni-num" min="1" max="20" value="2">
+        </div>
+        <div class="field">
+          <label for="dlg-uni-nom">Nombre / Tema de la Unidad</label>
+          <input type="text" id="dlg-uni-nom" placeholder="Ej. Unidad 2: Raíces de Ecuaciones" autofocus>
+        </div>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-unidad')">Cancelar</button>
+      <button type="button" class="btn btn-primary" onclick="guardarUnidad()">Crear Unidad</button>
+    </div>
+  </dialog>
+
+  <!-- MODAL NATIVO: CAMBIAR DOCENTE / EDITAR PERFIL -->
+  <dialog id="dlg-switch-docente" closedby="any" aria-labelledby="dlg-switch-title">
+    <div class="dialog-header">
+      <h1 id="dlg-switch-title">Perfil y Cambio de Docente</h1>
+      <button type="button" class="dialog-close-btn" onclick="closeDialog('dlg-switch-docente')" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="dialog-body">
+      <h2 style="font-size:0.88rem; color:var(--primary); margin-bottom:10px;">Editar mi perfil actual</h2>
+      <div class="field">
+        <label for="edit-doc-nombre">Nombre del Docente</label>
+        <input type="text" id="edit-doc-nombre">
+      </div>
+      <div class="form-grid">
+        <div class="field">
+          <label for="edit-doc-usuario">Usuario</label>
+          <input type="text" id="edit-doc-usuario">
+        </div>
+        <div class="field">
+          <label for="edit-doc-pass">Nueva Contraseña (opcional)</label>
+          <input type="password" id="edit-doc-pass" placeholder="Dejar vacío para no cambiar">
+        </div>
+      </div>
+      <div class="field">
+        <label for="edit-doc-inst">Institución</label>
+        <input type="text" id="edit-doc-inst">
+      </div>
+      <div style="display:flex; gap:8px; margin-bottom:18px;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="guardarPerfilActivo()">Guardar Perfil</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-clear-pass" onclick="quitarPasswordActivo()" style="display:none;">🔓 Quitar contraseña</button>
+      </div>
+
+      <hr style="border:none; border-top:1px solid var(--border-color); margin:16px 0;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 style="font-size:0.88rem; color:var(--primary);">Cambiar de Docente</h2>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeDialog('dlg-switch-docente'); switchView('manage'); switchManageTab('docentes');">+ Agregar otro docente</button>
+      </div>
+      <div class="item-list" id="dlg-docentes-list"></div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-switch-docente')">Cerrar</button>
+    </div>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
 
   <script>
+    // =========================================================================
+    // ESTADO GLOBAL
+    // =========================================================================
+    let appInfo = null;
+    let currentCursoId = null;
+    let currentUnidadId = null;
+    let currentTareaId = null;
     let currentFeed = null;
-    let currentTareaId = 1;
-    let currentUnidadId = 1;
+    let currentSummaryData = null;
+    let selectedManageGrupoId = null;
+    let pendingZipFile = null;
 
-    async function init() {
-      await loadInfo();
-      await loadFeed();
-      setupKeybindings();
-    }
-
-    async function loadInfo() {
-      try {
-        const res = await fetch('/api/info');
-        const data = await res.json();
-        if (data.docente && data.docente.nombre) {
-          document.getElementById('docente-name').textContent = data.docente.nombre;
-          document.getElementById('input-docente-nombre').value = data.docente.nombre;
-          document.getElementById('input-docente-inst').value = data.docente.institucion || '';
+    // Fallback de light-dismiss para <dialog closedby="any"> en navegadores sin soporte nativo
+    function installDialogFallback() {
+      if (!('closedBy' in HTMLDialogElement.prototype)) {
+        const outside = (e, dialog) => {
+          const r = dialog.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+          let pressedOutside = false;
+          dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dialog); });
+          dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dialog)) dialog.close(); });
         }
-      } catch (e) {
-        console.error('Error cargando info:', e);
       }
     }
 
-    async function loadFeed() {
-      try {
-        const res = await fetch(`/api/feed?tarea_id=${currentTareaId}`);
-        const data = await res.json();
-        currentFeed = data;
-        renderSidebar(data.estudiantes);
-        renderFeed(data.estudiantes);
-        updateProgress(data.calificados, data.total_alumnos);
-      } catch (e) {
-        console.error('Error cargando feed:', e);
+    function openDialog(id) {
+      const dlg = document.getElementById(id);
+      if (dlg && !dlg.open) dlg.showModal();
+    }
+
+    function closeDialog(id) {
+      const dlg = document.getElementById(id);
+      if (dlg && dlg.open) dlg.close();
+    }
+
+    // =========================================================================
+    // INICIALIZACIÓN Y CARGA DE CONTEXTO
+    // =========================================================================
+    async function init() {
+      installDialogFallback();
+      setupDropzone();
+      setupKeybindings();
+      await refreshAll();
+    }
+
+    async function refreshAll(preferred = {}) {
+      const res = await fetch('/api/info');
+      appInfo = await res.json();
+
+      // Header docente
+      const doc = appInfo.docente || { nombre: 'Docente', rol: 'docente' };
+      document.getElementById('docente-name').textContent = doc.nombre;
+      document.getElementById('docente-rol-badge').textContent = doc.rol === 'admin' ? 'Admin' : 'Docente';
+
+      // Seleccionar curso / unidad / tarea válidos
+      if (preferred.cursoId !== undefined) currentCursoId = preferred.cursoId;
+      if (preferred.unidadId !== undefined) currentUnidadId = preferred.unidadId;
+      if (preferred.tareaId !== undefined) currentTareaId = preferred.tareaId;
+
+      if (!appInfo.cursos.some(c => c.id === currentCursoId)) {
+        currentCursoId = appInfo.cursos.length ? appInfo.cursos[0].id : null;
       }
+
+      const unidadesCurso = appInfo.unidades.filter(u => u.curso_id === currentCursoId);
+      if (!unidadesCurso.some(u => u.id === currentUnidadId)) {
+        currentUnidadId = unidadesCurso.length ? unidadesCurso[0].id : null;
+      }
+
+      const tareasUnidad = appInfo.tareas.filter(t => t.unidad_id === currentUnidadId);
+      if (!tareasUnidad.some(t => t.id === currentTareaId)) {
+        currentTareaId = tareasUnidad.length ? tareasUnidad[0].id : null;
+      }
+
+      renderContextSelectors();
+      renderManageViews();
+
+      if (currentTareaId) {
+        await loadFeed(currentTareaId);
+      } else {
+        renderEmptyFeed();
+      }
+
+      if (document.getElementById('summary-view').style.display === 'block' && currentUnidadId) {
+        await loadSummary();
+      }
+    }
+
+    function renderContextSelectors() {
+      const selCurso = document.getElementById('sel-curso');
+      const selUnidad = document.getElementById('sel-unidad');
+      const selTarea = document.getElementById('sel-tarea');
+
+      selCurso.innerHTML = '';
+      if (!appInfo.cursos.length) {
+        selCurso.innerHTML = '<option value="">(Sin cursos — crea uno)</option>';
+      } else {
+        appInfo.cursos.forEach(c => {
+          const opt = document.createElement('option');
+          opt.value = c.id;
+          opt.textContent = `${c.materia_nombre} • ${c.grupo_codigo}`;
+          if (c.id === currentCursoId) opt.selected = true;
+          selCurso.appendChild(opt);
+        });
+      }
+
+      const unidadesCurso = appInfo.unidades.filter(u => u.curso_id === currentCursoId);
+      selUnidad.innerHTML = '';
+      if (!unidadesCurso.length) {
+        selUnidad.innerHTML = '<option value="">(Sin unidades)</option>';
+      } else {
+        unidadesCurso.forEach(u => {
+          const opt = document.createElement('option');
+          opt.value = u.id;
+          opt.textContent = `${u.nombre || 'Unidad ' + u.numero} (${formatScore(u.total_puntos)} pts)`;
+          if (u.id === currentUnidadId) opt.selected = true;
+          selUnidad.appendChild(opt);
+        });
+      }
+
+      const tareasUnidad = appInfo.tareas.filter(t => t.unidad_id === currentUnidadId);
+      selTarea.innerHTML = '';
+      if (!tareasUnidad.length) {
+        selTarea.innerHTML = '<option value="">(Sin tareas en esta unidad)</option>';
+      } else {
+        tareasUnidad.forEach(t => {
+          const opt = document.createElement('option');
+          opt.value = t.id;
+          opt.textContent = `${t.titulo} (${formatScore(t.puntos_maximos)} pts)`;
+          if (t.id === currentTareaId) opt.selected = true;
+          selTarea.appendChild(opt);
+        });
+      }
+    }
+
+    async function onSelectCurso(val) {
+      currentCursoId = val ? parseInt(val, 10) : null;
+      currentUnidadId = null;
+      currentTareaId = null;
+      await refreshAll({ cursoId: currentCursoId });
+    }
+
+    async function onSelectUnidad(val) {
+      currentUnidadId = val ? parseInt(val, 10) : null;
+      currentTareaId = null;
+      await refreshAll({ cursoId: currentCursoId, unidadId: currentUnidadId });
+    }
+
+    async function onSelectTarea(val) {
+      currentTareaId = val ? parseInt(val, 10) : null;
+      if (currentTareaId) {
+        await loadFeed(currentTareaId);
+      } else {
+        renderEmptyFeed();
+      }
+    }
+
+    // =========================================================================
+    // FEED DE REVISIÓN CONTINUA
+    // =========================================================================
+    function renderEmptyFeed() {
+      currentFeed = null;
+      document.getElementById('sidebar-tarea-titulo').textContent = 'Sin tarea activa';
+      document.getElementById('sidebar-tarea-puntos').textContent = '0 pts';
+      document.getElementById('btn-edit-current-tarea').disabled = true;
+      document.getElementById('student-nav-list').innerHTML = '';
+      document.getElementById('sidebar-count').textContent = '0 alumnos';
+      updateProgress(0, 0);
+
+      const wrapper = document.getElementById('feed-wrapper');
+      if (!currentCursoId) {
+        wrapper.innerHTML = `
+          <div class="empty-state">
+            <h2>Aún no tienes cursos asignados</h2>
+            <p>Crea o asigna una materia a un grupo para comenzar a subir tareas y calificar por scroll continuo.</p>
+            <button type="button" class="btn btn-primary" onclick="openManageCursos()">➕ Crear mi primer Curso</button>
+          </div>
+        `;
+      } else if (!currentUnidadId) {
+        wrapper.innerHTML = `
+          <div class="empty-state">
+            <h2>Este curso aún no tiene unidades temáticas</h2>
+            <p>Agrega la Unidad 1 (o la unidad que desees evaluar) para crear tareas dentro de ella.</p>
+            <button type="button" class="btn btn-primary" onclick="openUnidadDialog()">➕ Crear Unidad</button>
+          </div>
+        `;
+      } else {
+        wrapper.innerHTML = `
+          <div class="empty-state">
+            <h2>Esta unidad todavía no tiene tareas</h2>
+            <p>Agrega una tarea con su puntaje particular (ej. 20, 30 o 100 pts) y sube el archivo ZIP de entregas para comenzar a revisar.</p>
+            <button type="button" class="btn btn-primary" onclick="openTareaDialog()">➕ Agregar Tarea y Subir ZIP</button>
+          </div>
+        `;
+      }
+    }
+
+    async function loadFeed(tareaId) {
+      const res = await fetch(`/api/feed?tarea_id=${tareaId}`);
+      const data = await res.json();
+      if (data.error) {
+        renderEmptyFeed();
+        return;
+      }
+      currentFeed = data;
+      const t = data.tarea;
+
+      document.getElementById('sidebar-tarea-titulo').textContent = t.titulo;
+      document.getElementById('sidebar-tarea-puntos').textContent = `${formatScore(t.puntos_maximos)} pts`;
+      document.getElementById('btn-edit-current-tarea').disabled = false;
+      document.getElementById('sidebar-grupo-label').textContent = `Grupo ${t.grupo_codigo}`;
+      document.getElementById('sidebar-count').textContent = `${data.total_alumnos} alumnos`;
+
+      renderSidebar(data.estudiantes);
+      renderFeed(data.estudiantes, t);
+      updateProgress(data.calificados, data.total_alumnos);
     }
 
     function updateProgress(calificados, total) {
       document.getElementById('stat-calificados').textContent = `${calificados} / ${total}`;
+    }
+
+    function computeQuickChips(maxPts) {
+      const ratios = maxPts >= 50
+        ? [1.0, 0.95, 0.9, 0.85, 0.8, 0.7, 0.5]
+        : [1.0, 0.9, 0.8, 0.7, 0.6, 0.5];
+      const vals = [];
+      ratios.forEach(r => {
+        const raw = maxPts * r;
+        const rounded = maxPts >= 10 ? Math.round(raw * 2) / 2 : Math.round(raw * 10) / 10;
+        const clean = Number.isInteger(rounded) ? rounded : Number(rounded.toFixed(1));
+        if (clean > 0 && !vals.includes(clean)) vals.push(clean);
+      });
+      return vals;
     }
 
     function renderSidebar(estudiantes) {
@@ -898,9 +1577,9 @@
         li.onclick = () => scrollToStudent(est.estudiante_id);
 
         let badgeClass = '';
-        let badgeText = est.calificacion !== null ? est.calificacion : '—';
-        if (est.estado === 'calificado') {
-          badgeClass = 'graded';
+        let badgeText = est.calificacion !== null ? formatScore(est.calificacion) : '—';
+        if (est.estado === 'calificado' && est.calificacion !== null) {
+          badgeClass = est.calificacion === 0 ? 'missing' : 'graded';
         } else if (est.estado === 'no_entrego') {
           badgeClass = 'missing';
           badgeText = 'NP';
@@ -908,10 +1587,10 @@
 
         li.innerHTML = `
           <div class="student-nav-info">
-            <span class="student-num">${String(est.numero_lista).padStart(2, '0')}</span>
+            <span class="student-num">${String(est.numero_lista || 0).padStart(2, '0')}</span>
             <div class="student-name-col">
-              <span class="student-nav-name" title="${est.nombre_completo}">${est.nombre_completo}</span>
-              <span class="student-nav-mat">${est.matricula}</span>
+              <span class="student-nav-name" title="${escapeHtml(est.nombre_completo)}">${escapeHtml(est.nombre_completo)}</span>
+              <span class="student-nav-mat">${escapeHtml(est.matricula)}</span>
             </div>
           </div>
           <span class="student-score-badge ${badgeClass}" id="nav-badge-${est.estudiante_id}">${badgeText}</span>
@@ -920,112 +1599,122 @@
       });
     }
 
-    function renderFeed(estudiantes) {
+    function renderFeed(estudiantes, tarea) {
       const wrapper = document.getElementById('feed-wrapper');
       wrapper.innerHTML = '';
+
+      if (!estudiantes.length) {
+        wrapper.innerHTML = `
+          <div class="empty-state">
+            <h2>Este grupo aún no tiene alumnos cargados</h2>
+            <p>Importa la lista del grupo ${escapeHtml(tarea.grupo_codigo)} desde Excel o pegando los nombres para poder calificar.</p>
+            <button type="button" class="btn btn-primary" onclick="switchView('manage'); switchManageTab('grupos'); selectManageGrupo(${tarea.grupo_id});">👥 Cargar Alumnos al Grupo</button>
+          </div>
+        `;
+        return;
+      }
+
+      const maxPts = Number(tarea.puntos_maximos) || 100;
+      const chips = computeQuickChips(maxPts);
 
       estudiantes.forEach((est, idx) => {
         const card = document.createElement('article');
         card.className = 'student-card';
         card.id = `student-${est.estudiante_id}`;
 
-        // Header del estudiante
+        let fileChipHtml = `<div class="file-chip" style="color:var(--text-muted);">📝 Evaluación directa (sin PDF)</div>`;
+        if (est.total_paginas > 0) {
+          fileChipHtml = `<div class="file-chip" title="${escapeHtml(est.pdf_filename)}">📄 ${escapeHtml(est.pdf_filename)} (${est.total_paginas} págs)</div>`;
+        } else if (est.estado === 'no_entrego') {
+          fileChipHtml = `<div class="file-chip" style="color:#f87171; border-color:var(--danger);">⚠️ Sin entrega en ZIP</div>`;
+        }
+
         const headerHtml = `
           <div class="student-card-header">
             <div class="student-card-title">
-              <div class="student-index-circle">${est.numero_lista}</div>
+              <div class="student-index-circle">${est.numero_lista || (idx + 1)}</div>
               <div class="student-meta">
-                <h2>${est.nombre_completo}</h2>
-                <p>Matrícula: ${est.matricula}</p>
+                <h2>${escapeHtml(est.nombre_completo)}</h2>
+                <p>Matrícula: ${escapeHtml(est.matricula)}</p>
               </div>
             </div>
-            <div>
-              ${est.total_paginas > 0 
-                ? `<div class="file-chip">📄 ${est.pdf_filename} (${est.total_paginas} págs)</div>` 
-                : `<div class="file-chip" style="color:var(--danger); border-color:var(--danger)">⚠️ Sin archivo de entrega</div>`
-              }
-            </div>
+            ${fileChipHtml}
           </div>
         `;
 
-        // Renderizado de las páginas de su PDF (scroll vertical)
         let pagesHtml = '<div class="student-card-pages">';
         if (est.pages && est.pages.length > 0) {
           est.pages.forEach((pageUrl, pIdx) => {
             pagesHtml += `
               <div class="page-wrapper">
                 <span class="page-number-indicator">Página ${pIdx + 1} de ${est.total_paginas}</span>
-                <img src="${pageUrl}" loading="lazy" class="page-img" alt="Página ${pIdx + 1}">
+                <img src="${pageUrl}" loading="lazy" class="page-img" alt="Página ${pIdx + 1} de ${escapeHtml(est.nombre_completo)}">
               </div>
             `;
           });
+        } else if (est.estado === 'no_entrego') {
+          pagesHtml += `
+            <div class="no-submission-box missing">
+              <p>El estudiante no entregó archivo en el ZIP de esta tarea.</p>
+              <span style="font-size:0.82rem; color:var(--text-dim); display:block; margin-top:4px;">Puedes dejarlo en 0 (NP) o capturar calificación manual si entregó por otro medio.</span>
+            </div>
+          `;
         } else {
           pagesHtml += `
             <div class="no-submission-box">
-              <p>El estudiante no subió archivo para esta tarea.</p>
-              <span style="font-size:0.85rem; color:var(--text-dim); margin-top:6px; display:block;">Se registrará automáticamente como No Presentó (NP / 0).</span>
+              <p>Sin documento PDF adjunto para este alumno.</p>
+              <span style="font-size:0.8rem; color:var(--text-dim); display:block; margin-top:4px;">Captura la calificación directamente abajo o sube un ZIP desde "Editar / Subir ZIP".</span>
             </div>
           `;
         }
         pagesHtml += '</div>';
 
-        // EVALUACIÓN AL FINAL DEL DOCUMENTO (EXACTAMENTE COMO LO PEDISTE)
         const nextId = (idx + 1 < estudiantes.length) ? estudiantes[idx + 1].estudiante_id : null;
-        const califVal = est.calificacion !== null ? est.calificacion : (est.estado === 'no_entrego' ? '0' : '');
+        const califVal = est.calificacion !== null ? est.calificacion : (est.estado === 'no_entrego' ? 0 : '');
         const obsVal = est.observaciones || '';
+
+        const chipsHtml = chips.map(val =>
+          `<button type="button" class="chip-btn ${Number(califVal) === val && califVal !== '' ? 'active-chip' : ''}" data-chip-est="${est.estudiante_id}" data-chip-val="${val}" onclick="setQuickScore(${est.estudiante_id}, ${val})">${formatScore(val)}</button>`
+        ).join('') +
+          `<button type="button" class="chip-btn np-btn ${Number(califVal) === 0 && califVal !== '' ? 'active-chip' : ''}" data-chip-est="${est.estudiante_id}" data-chip-val="0" onclick="setQuickScore(${est.estudiante_id}, 0)">NP (0)</button>`;
 
         const evalHtml = `
           <div class="student-card-evaluation">
             <div class="eval-row-top">
-              <div class="eval-title">
-                ✏️ Calificación de la Tarea (al pie del documento)
-              </div>
-              <div class="eval-save-status" id="status-${est.estudiante_id}">
-                ✓ Guardado en SQLite
-              </div>
+              <div class="eval-title">✏️ Calificación al pie (${escapeHtml(tarea.titulo)} • Máx ${formatScore(maxPts)} pts)</div>
+              <div class="eval-save-status" id="status-${est.estudiante_id}">✓ Guardado en SQLite</div>
             </div>
 
             <div class="eval-inputs-container">
               <div class="eval-score-bar">
                 <div class="score-input-wrap">
-                  <input type="number" min="0" max="100" step="1" 
-                         id="input-calif-${est.estudiante_id}" 
-                         value="${califVal}" 
-                         placeholder="0-100"
+                  <input type="number" min="0" max="${maxPts}" step="0.5"
+                         id="input-calif-${est.estudiante_id}"
+                         value="${califVal}"
+                         placeholder="0-${formatScore(maxPts)}"
                          onchange="guardarCalificacion(${est.estudiante_id})"
-                         onkeydown="if(event.key==='Enter') { guardarCalificacion(${est.estudiante_id}); ${nextId ? `scrollToStudent(${nextId})` : ''} }"
-                  >
-                  <span>/ 100</span>
+                         onkeydown="if(event.key==='Enter') { guardarCalificacion(${est.estudiante_id}); ${nextId ? `scrollToStudent(${nextId})` : ''} }">
+                  <span>/ ${formatScore(maxPts)}</span>
                 </div>
-
-                <div class="quick-chips">
-                  <button class="chip-btn ${califVal === 100 ? 'active-chip' : ''}" onclick="setQuickScore(${est.estudiante_id}, 100)">100</button>
-                  <button class="chip-btn ${califVal === 95 ? 'active-chip' : ''}" onclick="setQuickScore(${est.estudiante_id}, 95)">95</button>
-                  <button class="chip-btn ${califVal === 90 ? 'active-chip' : ''}" onclick="setQuickScore(${est.estudiante_id}, 90)">90</button>
-                  <button class="chip-btn ${califVal === 85 ? 'active-chip' : ''}" onclick="setQuickScore(${est.estudiante_id}, 85)">85</button>
-                  <button class="chip-btn ${califVal === 80 ? 'active-chip' : ''}" onclick="setQuickScore(${est.estudiante_id}, 80)">80</button>
-                  <button class="chip-btn ${califVal === 70 ? 'active-chip' : ''}" onclick="setQuickScore(${est.estudiante_id}, 70)">70</button>
-                  <button class="chip-btn np-btn ${califVal === 0 ? 'active-chip' : ''}" onclick="setQuickScore(${est.estudiante_id}, 0)">NP (0)</button>
-                </div>
+                <div class="quick-chips">${chipsHtml}</div>
               </div>
 
               <div class="obs-input-wrap">
-                <input type="text" 
-                       id="input-obs-${est.estudiante_id}" 
-                       value="${escapeHtml(obsVal)}" 
-                       placeholder="Observación opcional (ej: faltó gráfica, excelente desarrollo, etc.)"
+                <input type="text"
+                       id="input-obs-${est.estudiante_id}"
+                       value="${escapeHtml(obsVal)}"
+                       placeholder="Observación opcional (ej: faltó gráfica, muy bien planteado...)"
                        onchange="guardarCalificacion(${est.estudiante_id})"
-                       onkeydown="if(event.key==='Enter') { guardarCalificacion(${est.estudiante_id}); ${nextId ? `scrollToStudent(${nextId})` : ''} }"
-                >
+                       onkeydown="if(event.key==='Enter') { guardarCalificacion(${est.estudiante_id}); ${nextId ? `scrollToStudent(${nextId})` : ''} }">
               </div>
 
               <div class="eval-actions">
                 ${nextId ? `
-                  <button class="btn-next-student" onclick="guardarCalificacion(${est.estudiante_id}); scrollToStudent(${nextId})">
-                    Guardar y seguir con el siguiente alumno ↓
+                  <button type="button" class="btn btn-primary" onclick="guardarCalificacion(${est.estudiante_id}); scrollToStudent(${nextId})">
+                    Guardar y siguiente alumno ↓
                   </button>
                 ` : `
-                  <button class="btn-next-student" style="background:var(--success);" onclick="guardarCalificacion(${est.estudiante_id}); switchView('summary');">
+                  <button type="button" class="btn btn-success" onclick="guardarCalificacion(${est.estudiante_id}); switchView('summary');">
                     ✓ Finalizar y ver Resumen de Unidad
                   </button>
                 `}
@@ -1043,8 +1732,6 @@
       const el = document.getElementById(`student-${estId}`);
       if (el) {
         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-        // Highlight en sidebar
         document.querySelectorAll('.student-nav-item').forEach(item => item.classList.remove('active'));
         const navItem = document.getElementById(`nav-item-${estId}`);
         if (navItem) navItem.classList.add('active');
@@ -1057,6 +1744,7 @@
     }
 
     async function guardarCalificacion(estId) {
+      if (!currentTareaId) return;
       const califInput = document.getElementById(`input-calif-${estId}`);
       const obsInput = document.getElementById(`input-obs-${estId}`);
       const statusEl = document.getElementById(`status-${estId}`);
@@ -1076,197 +1764,835 @@
           })
         });
         const result = await res.json();
-
-        if (result.success) {
-          // Mostrar status verde en la tarjeta
-          statusEl.classList.add('visible');
-          setTimeout(() => statusEl.classList.remove('visible'), 2500);
-
-          // Actualizar badge en la barra lateral
-          const badge = document.getElementById(`nav-badge-${estId}`);
-          if (badge) {
-            badge.textContent = calif !== null ? calif : '—';
-            badge.className = 'student-score-badge ' + (calif !== null ? (calif === 0 ? 'missing' : 'graded') : '');
-          }
-
-          // Recalcular contador de calificados
-          recalcularContador();
+        if (!res.ok) {
+          showToast(result.error || 'Error al guardar', 'error');
+          return;
         }
+
+        statusEl.classList.add('visible');
+        setTimeout(() => statusEl.classList.remove('visible'), 2200);
+
+        const badge = document.getElementById(`nav-badge-${estId}`);
+        if (badge) {
+          badge.textContent = calif !== null ? formatScore(calif) : '—';
+          badge.className = 'student-score-badge ' + (calif !== null ? (calif === 0 ? 'missing' : 'graded') : '');
+        }
+
+        document.querySelectorAll(`[data-chip-est="${estId}"]`).forEach(btn => {
+          btn.classList.toggle('active-chip', calif !== null && parseFloat(btn.dataset.chipVal) === calif);
+        });
+
+        recalcularContador();
       } catch (e) {
-        console.error('Error guardando calificacion:', e);
-        showToast('Error al guardar en la base de datos', true);
+        showToast('Error de conexión al guardar calificación', 'error');
       }
     }
 
     function recalcularContador() {
       const inputs = document.querySelectorAll('[id^="input-calif-"]');
       let calificados = 0;
-      inputs.forEach(inp => {
-        if (inp.value !== '') calificados++;
-      });
+      inputs.forEach(inp => { if (inp.value !== '') calificados++; });
       updateProgress(calificados, inputs.length);
     }
 
+    // =========================================================================
+    // VISTAS Y RESUMEN MULTI-TAREA
+    // =========================================================================
     async function switchView(viewName) {
-      const feedContainer = document.getElementById('feed-container');
-      const summaryView = document.getElementById('summary-view');
-      const tabFeed = document.getElementById('tab-btn-feed');
-      const tabSummary = document.getElementById('tab-btn-summary');
+      document.getElementById('feed-sidebar').style.display = viewName === 'feed' ? 'flex' : 'none';
+      document.getElementById('feed-container').style.display = viewName === 'feed' ? 'block' : 'none';
+      document.getElementById('summary-view').style.display = viewName === 'summary' ? 'block' : 'none';
+      document.getElementById('manage-view').style.display = viewName === 'manage' ? 'block' : 'none';
 
-      if (viewName === 'feed') {
-        feedContainer.style.display = 'block';
-        summaryView.style.display = 'none';
-        tabFeed.classList.add('active');
-        tabSummary.classList.remove('active');
-      } else {
-        feedContainer.style.display = 'none';
-        summaryView.style.display = 'block';
-        tabFeed.classList.remove('active');
-        tabSummary.classList.add('active');
-        await loadSummary();
-      }
+      document.getElementById('tab-btn-feed').classList.toggle('active', viewName === 'feed');
+      document.getElementById('tab-btn-summary').classList.toggle('active', viewName === 'summary');
+      document.getElementById('tab-btn-manage').classList.toggle('active', viewName === 'manage');
+
+      if (viewName === 'summary') await loadSummary();
+      if (viewName === 'manage') renderManageViews();
+    }
+
+    function openManageCursos() {
+      switchView('manage');
+      switchManageTab('cursos');
     }
 
     async function loadSummary() {
-      try {
-        const res = await fetch(`/api/resumen_unidad?unidad_id=${currentUnidadId}`);
-        const data = await res.json();
-        renderSummaryTable(data);
-      } catch (e) {
-        console.error('Error cargando resumen:', e);
+      if (!currentUnidadId) {
+        document.getElementById('summary-title').textContent = 'Sin unidad seleccionada';
+        document.getElementById('summary-subtitle').textContent = 'Crea un curso y una unidad para ver el resumen.';
+        document.getElementById('summary-table-head').innerHTML = '';
+        document.getElementById('summary-table-body').innerHTML = '';
+        return;
       }
-    }
 
-    let lastSummaryTotals = [];
+      const res = await fetch(`/api/resumen_unidad?unidad_id=${currentUnidadId}`);
+      const data = await res.json();
+      currentSummaryData = data;
 
-    function renderSummaryTable(data) {
+      const u = data.unidad;
+      document.getElementById('summary-title').textContent = `${u.materia_nombre} (${u.grupo_codigo}) — ${u.nombre || 'Unidad ' + u.numero}`;
+      document.getElementById('summary-subtitle').textContent =
+        `${data.tareas.length} tarea(s) en la unidad • Suma máxima de tareas: ${formatScore(data.total_puntos_posibles)} pts`;
+
+      const thead = document.getElementById('summary-table-head');
       const tbody = document.getElementById('summary-table-body');
-      tbody.innerHTML = '';
-      lastSummaryTotals = [];
 
+      let headRow = `<tr>
+        <th style="width:48px;">No.</th>
+        <th style="width:110px;">Matrícula</th>
+        <th>Nombre del Alumno</th>`;
+
+      data.tareas.forEach(t => {
+        headRow += `<th style="text-align:center;">
+          <span class="task-col-link" onclick="jumpToTarea(${t.id})" title="Abrir esta tarea en el Feed">${escapeHtml(t.titulo)}</span><br>
+          <span style="font-size:0.68rem; color:var(--primary);">(Máx ${formatScore(t.puntos_maximos)})</span>
+        </th>`;
+      });
+
+      headRow += `
+        <th style="text-align:center; color:var(--success);">TOTAL UNIDAD<br><span style="font-size:0.68rem;">(/${formatScore(data.total_puntos_posibles)})</span></th>
+        <th>Observaciones</th>
+      </tr>`;
+      thead.innerHTML = headRow;
+
+      tbody.innerHTML = '';
       data.alumnos.forEach(al => {
         const tr = document.createElement('tr');
-        const tarea1Score = al.notas[currentTareaId] ? al.notas[currentTareaId].calificacion : null;
-        const tarea1Obs = al.notas[currentTareaId] ? al.notas[currentTareaId].observaciones : '';
-
-        const califDisplay = tarea1Score !== null ? tarea1Score : '<span style="color:var(--text-dim)">Pendiente</span>';
-        const totalDisplay = al.suma_unidad !== null ? al.suma_unidad : 0;
-
-        lastSummaryTotals.push(totalDisplay);
-
-        tr.innerHTML = `
-          <td style="font-family:var(--font-mono); color:var(--text-dim);">${String(al.numero_lista).padStart(2, '0')}</td>
-          <td style="font-family:var(--font-mono); font-weight:600;">${al.matricula}</td>
-          <td style="font-weight:500;">${al.nombre_completo}</td>
-          <td style="font-family:var(--font-mono);">${califDisplay}</td>
-          <td class="col-total">${totalDisplay}</td>
-          <td style="color:var(--text-muted); font-size:0.8rem;">${tarea1Obs || '—'}</td>
+        let cells = `
+          <td style="font-family:var(--font-mono); color:var(--text-dim);">${String(al.numero_lista || 0).padStart(2, '0')}</td>
+          <td style="font-family:var(--font-mono); font-weight:600;">${escapeHtml(al.matricula)}</td>
+          <th scope="row">${escapeHtml(al.nombre_completo)}</th>
         `;
+
+        data.tareas.forEach(t => {
+          const nota = al.notas[String(t.id)];
+          const val = nota && nota.calificacion !== null ? formatScore(nota.calificacion) : '<span style="color:var(--text-dim);">—</span>';
+          cells += `<td style="font-family:var(--font-mono); text-align:center;">${val}</td>`;
+        });
+
+        cells += `
+          <td class="col-total">${formatScore(al.suma_unidad)}</td>
+          <td style="color:var(--text-muted); font-size:0.78rem; max-width:260px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(al.observaciones_resumen)}">${escapeHtml(al.observaciones_resumen) || '—'}</td>
+        `;
+        tr.innerHTML = cells;
         tbody.appendChild(tr);
       });
     }
 
+    async function jumpToTarea(tareaId) {
+      currentTareaId = tareaId;
+      document.getElementById('sel-tarea').value = tareaId;
+      await switchView('feed');
+      await loadFeed(tareaId);
+    }
+
     function copyTotalsColumn() {
-      if (lastSummaryTotals.length === 0) {
-        showToast('No hay datos para copiar');
+      if (!currentSummaryData || !currentSummaryData.alumnos.length) {
+        showToast('No hay calificaciones para copiar', 'error');
         return;
       }
+      const text = currentSummaryData.alumnos.map(al => formatScore(al.suma_unidad)).join('\n');
+      copyText(text, '✓ Columna TOTAL copiada. Pégala directamente en tu Excel (ej. celda L14).');
+    }
 
-      // Generar columna separada por saltos de línea para pegar directamente en Excel (celda L14 a L35)
-      const textToCopy = lastSummaryTotals.join('\n');
-      navigator.clipboard.writeText(textToCopy).then(() => {
-        showToast('✓ Columna copiada al portapapeles. Pégala directamente en la celda L14 de tu Excel.');
-      }).catch(err => {
-        // Fallback
+    function copyFullSummaryTSV() {
+      if (!currentSummaryData || !currentSummaryData.alumnos.length) {
+        showToast('No hay datos para copiar', 'error');
+        return;
+      }
+      const headers = ['No.', 'Matrícula', 'Nombre', ...currentSummaryData.tareas.map(t => `${t.titulo} (${formatScore(t.puntos_maximos)})`), 'TOTAL UNIDAD', 'Observaciones'];
+      const lines = [headers.join('\t')];
+      currentSummaryData.alumnos.forEach(al => {
+        const scores = currentSummaryData.tareas.map(t => {
+          const n = al.notas[String(t.id)];
+          return n && n.calificacion !== null ? formatScore(n.calificacion) : '';
+        });
+        lines.push([al.numero_lista || '', al.matricula, al.nombre_completo, ...scores, formatScore(al.suma_unidad), al.observaciones_resumen || ''].join('\t'));
+      });
+      copyText(lines.join('\n'), '✓ Tabla completa copiada (formato Excel/Sheets).');
+    }
+
+    function copyText(text, successMsg) {
+      navigator.clipboard.writeText(text).then(() => showToast(successMsg, 'success')).catch(() => {
         const ta = document.createElement('textarea');
-        ta.value = textToCopy;
+        ta.value = text;
         document.body.appendChild(ta);
         ta.select();
         document.execCommand('copy');
         document.body.removeChild(ta);
-        showToast('✓ Columna copiada al portapapeles.');
+        showToast(successMsg, 'success');
       });
     }
 
+    // =========================================================================
+    // MODALES: TAREA (CON PUNTAJE Y ZIP), UNIDAD, DOCENTE
+    // =========================================================================
+    function setupDropzone() {
+      const dz = document.getElementById('zip-dropzone');
+      dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
+      dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+      dz.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dz.classList.remove('dragover');
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+          onZipSelected(e.dataTransfer.files[0]);
+        }
+      });
+    }
+
+    function onZipSelected(file) {
+      if (!file) return;
+      if (!file.name.toLowerCase().endsWith('.zip')) {
+        showToast('Por favor selecciona un archivo .zip', 'error');
+        return;
+      }
+      pendingZipFile = file;
+      const mb = (file.size / (1024 * 1024)).toFixed(2);
+      document.getElementById('zip-selected-label').innerHTML = `<strong style="color:var(--success);">✓ Seleccionado: ${escapeHtml(file.name)} (${mb} MB)</strong>`;
+    }
+
+    function openTareaDialog(editTareaId = null) {
+      if (!currentCursoId || !appInfo.unidades.some(u => u.curso_id === currentCursoId)) {
+        showToast('Primero selecciona o crea un curso y una unidad', 'error');
+        return;
+      }
+
+      pendingZipFile = null;
+      document.getElementById('dlg-tarea-zip').value = '';
+      document.getElementById('zip-selected-label').textContent = 'Si es examen presencial o actividad sin PDF, puedes dejarlo vacío y calificar directo.';
+      document.getElementById('dlg-tarea-progress').style.display = 'none';
+
+      const selUni = document.getElementById('dlg-tarea-unidad');
+      selUni.innerHTML = '';
+      appInfo.unidades.filter(u => u.curso_id === currentCursoId).forEach(u => {
+        const opt = document.createElement('option');
+        opt.value = u.id;
+        opt.textContent = u.nombre || `Unidad ${u.numero}`;
+        selUni.appendChild(opt);
+      });
+
+      const delBtn = document.getElementById('btn-delete-tarea-dlg');
+
+      if (editTareaId) {
+        const t = appInfo.tareas.find(x => x.id === editTareaId);
+        if (!t) return;
+        document.getElementById('dlg-tarea-title').textContent = 'Editar Tarea / Subir ZIP';
+        document.getElementById('dlg-tarea-id').value = t.id;
+        selUni.value = t.unidad_id;
+        selUni.disabled = true;
+        document.getElementById('dlg-tarea-titulo').value = t.titulo;
+        document.getElementById('dlg-tarea-puntos').value = t.puntos_maximos;
+        document.getElementById('dlg-tarea-desc').value = t.descripcion || '';
+        delBtn.style.display = 'inline-flex';
+      } else {
+        document.getElementById('dlg-tarea-title').textContent = 'Nueva Tarea';
+        document.getElementById('dlg-tarea-id').value = '';
+        selUni.value = currentUnidadId;
+        selUni.disabled = false;
+        document.getElementById('dlg-tarea-titulo').value = '';
+        document.getElementById('dlg-tarea-puntos').value = 30;
+        document.getElementById('dlg-tarea-desc').value = '';
+        delBtn.style.display = 'none';
+      }
+
+      openDialog('dlg-tarea');
+    }
+
+    async function guardarTarea() {
+      const editId = document.getElementById('dlg-tarea-id').value;
+      const unidadId = parseInt(document.getElementById('dlg-tarea-unidad').value, 10);
+      const titulo = document.getElementById('dlg-tarea-titulo').value.trim();
+      const puntos = parseFloat(document.getElementById('dlg-tarea-puntos').value);
+      const descripcion = document.getElementById('dlg-tarea-desc').value.trim();
+
+      if (!titulo) { showToast('Escribe el título de la tarea', 'error'); return; }
+      if (!puntos || puntos <= 0) { showToast('El puntaje máximo debe ser mayor a 0', 'error'); return; }
+
+      const saveBtn = document.getElementById('btn-save-tarea');
+      saveBtn.disabled = true;
+
+      try {
+        let tareaId = editId ? parseInt(editId, 10) : null;
+        if (tareaId) {
+          const res = await fetch(`/api/tareas/${tareaId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ titulo, puntos_maximos: puntos, descripcion })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Error al actualizar tarea');
+        } else {
+          const res = await fetch('/api/tareas', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ unidad_id: unidadId, titulo, puntos_maximos: puntos, descripcion })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Error al crear tarea');
+          tareaId = data.tarea.id;
+        }
+
+        if (pendingZipFile) {
+          document.getElementById('dlg-tarea-progress').style.display = 'block';
+          const upRes = await fetch(`/api/tareas/${tareaId}/upload_zip`, {
+            method: 'POST',
+            headers: { 'X-Filename': encodeURIComponent(pendingZipFile.name) },
+            body: pendingZipFile
+          });
+          const upData = await upRes.json();
+          if (!upRes.ok) throw new Error(upData.error || 'Error procesando archivo ZIP');
+
+          let msg = `✓ Tarea guardada: ${upData.entregados}/${upData.total_alumnos} entregas (${upData.total_paginas} págs).`;
+          if (upData.no_emparejados && upData.no_emparejados.length) {
+            msg += ` (${upData.no_emparejados.length} PDF sin emparejar)`;
+          }
+          showToast(msg, 'success');
+        } else {
+          showToast('✓ Tarea guardada correctamente', 'success');
+        }
+
+        closeDialog('dlg-tarea');
+        await refreshAll({ cursoId: currentCursoId, unidadId: unidadId, tareaId: tareaId });
+      } catch (e) {
+        showToast(e.message, 'error');
+      } finally {
+        saveBtn.disabled = false;
+        document.getElementById('dlg-tarea-progress').style.display = 'none';
+      }
+    }
+
+    async function eliminarTareaDesdeModal() {
+      const editId = document.getElementById('dlg-tarea-id').value;
+      if (!editId) return;
+      if (!confirm('¿Seguro que deseas eliminar esta tarea y todas sus calificaciones?')) return;
+
+      const res = await fetch(`/api/tareas/${editId}`, { method: 'DELETE' });
+      if (res.ok) {
+        closeDialog('dlg-tarea');
+        showToast('Tarea eliminada', 'success');
+        await refreshAll({ cursoId: currentCursoId, unidadId: currentUnidadId, tareaId: null });
+      }
+    }
+
+    function openUnidadDialog(cursoIdOverride = null) {
+      const targetCurso = cursoIdOverride || currentCursoId;
+      if (!targetCurso) {
+        showToast('Primero selecciona o crea un curso', 'error');
+        return;
+      }
+      currentCursoId = targetCurso;
+      const unis = appInfo.unidades.filter(u => u.curso_id === targetCurso);
+      const nextNum = unis.length ? Math.max(...unis.map(u => u.numero)) + 1 : 1;
+      document.getElementById('dlg-uni-num').value = nextNum;
+      document.getElementById('dlg-uni-nom').value = `Unidad ${nextNum}`;
+      openDialog('dlg-unidad');
+    }
+
+    async function guardarUnidad() {
+      const numero = parseInt(document.getElementById('dlg-uni-num').value, 10);
+      const nombre = document.getElementById('dlg-uni-nom').value.trim() || `Unidad ${numero}`;
+
+      const res = await fetch('/api/unidades', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ curso_id: currentCursoId, numero, nombre })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'Error al crear unidad', 'error');
+        return;
+      }
+      closeDialog('dlg-unidad');
+      showToast(`✓ ${nombre} creada`, 'success');
+      await refreshAll({ cursoId: currentCursoId, unidadId: data.unidad.id, tareaId: null });
+    }
+
+    // =========================================================================
+    // CAMBIO Y GESTIÓN DE DOCENTES / USUARIOS
+    // =========================================================================
+    function openSwitchDocenteDialog() {
+      const doc = appInfo.docente;
+      document.getElementById('edit-doc-nombre').value = doc.nombre || '';
+      document.getElementById('edit-doc-usuario').value = doc.usuario || '';
+      document.getElementById('edit-doc-inst').value = doc.institucion || '';
+      document.getElementById('edit-doc-pass').value = '';
+      document.getElementById('btn-clear-pass').style.display = doc.has_password ? 'inline-flex' : 'none';
+
+      const list = document.getElementById('dlg-docentes-list');
+      list.innerHTML = '';
+      appInfo.docentes.forEach(d => {
+        const isCurrent = d.id === doc.id;
+        const div = document.createElement('div');
+        div.className = 'item-row';
+        div.innerHTML = `
+          <div class="item-row-info">
+            <h4>${escapeHtml(d.nombre)} ${d.has_password ? '🔒' : ''} ${isCurrent ? '<span class="pill pill-green">Activo</span>' : ''}</h4>
+            <p>@${escapeHtml(d.usuario)} • ${escapeHtml(d.institucion || 'Sin institución')}</p>
+          </div>
+          <div class="item-row-actions">
+            ${!isCurrent ? `<button type="button" class="btn btn-primary btn-sm" onclick="cambiarADocente(${d.id}, ${d.has_password})">Entrar</button>` : ''}
+          </div>
+        `;
+        list.appendChild(div);
+      });
+
+      openDialog('dlg-switch-docente');
+    }
+
+    async function guardarPerfilActivo() {
+      const nombre = document.getElementById('edit-doc-nombre').value.trim();
+      const usuario = document.getElementById('edit-doc-usuario').value.trim();
+      const institucion = document.getElementById('edit-doc-inst').value.trim();
+      const password = document.getElementById('edit-doc-pass').value;
+
+      if (!nombre) { showToast('El nombre es obligatorio', 'error'); return; }
+
+      const res = await fetch(`/api/docentes/${appInfo.docente.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nombre, usuario, institucion, password })
+      });
+      const data = await res.json();
+      if (!res.ok) { showToast(data.error || 'Error al actualizar', 'error'); return; }
+
+      showToast('✓ Perfil actualizado', 'success');
+      closeDialog('dlg-switch-docente');
+      await refreshAll();
+    }
+
+    async function quitarPasswordActivo() {
+      const d = appInfo.docente;
+      const res = await fetch(`/api/docentes/${d.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nombre: d.nombre, usuario: d.usuario, institucion: d.institucion, clear_password: true })
+      });
+      if (res.ok) {
+        showToast('🔓 Contraseña eliminada del perfil', 'success');
+        closeDialog('dlg-switch-docente');
+        await refreshAll();
+      }
+    }
+
+    async function cambiarADocente(docenteId, hasPassword) {
+      let password = '';
+      if (hasPassword) {
+        password = prompt('Ingresa la contraseña de este docente:');
+        if (password === null) return;
+      }
+
+      const res = await fetch('/api/auth/switch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ docente_id: docenteId, password })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'No se pudo cambiar de docente', 'error');
+        return;
+      }
+      closeDialog('dlg-switch-docente');
+      showToast(`👨‍🏫 Sesión activa: ${data.docente.nombre}`, 'success');
+      await refreshAll({ cursoId: null, unidadId: null, tareaId: null });
+    }
+
+    // =========================================================================
+    // PANTALLA DE GESTIÓN (CURSOS, MATERIAS, GRUPOS, DOCENTES)
+    // =========================================================================
+    function switchManageTab(tab) {
+      ['cursos', 'materias', 'grupos', 'docentes'].forEach(t => {
+        document.getElementById(`subtab-${t}`).classList.toggle('active', t === tab);
+        document.getElementById(`manage-${t}`).classList.toggle('active', t === tab);
+      });
+    }
+
+    function renderManageViews() {
+      if (!appInfo) return;
+
+      // 1. Selectores de Nuevo Curso
+      document.getElementById('manage-cursos-docente').textContent = appInfo.docente.nombre;
+
+      const matSel = document.getElementById('curso-materia-sel');
+      matSel.innerHTML = appInfo.materias.length
+        ? appInfo.materias.map(m => `<option value="${m.id}">${m.codigo ? m.codigo + ' — ' : ''}${escapeHtml(m.nombre)}</option>`).join('')
+        : '<option value="">(Primero crea una materia)</option>';
+
+      const grpSel = document.getElementById('curso-grupo-sel');
+      grpSel.innerHTML = appInfo.grupos.length
+        ? appInfo.grupos.map(g => `<option value="${g.id}">${escapeHtml(g.codigo)} (${g.total_alumnos} alumnos${g.periodo ? ' • ' + escapeHtml(g.periodo) : ''})</option>`).join('')
+        : '<option value="">(Primero crea un grupo)</option>';
+
+      // Lista de cursos del docente
+      const listaCursos = document.getElementById('lista-cursos');
+      if (!appInfo.cursos.length) {
+        listaCursos.innerHTML = '<p class="helper-text">No hay cursos asignados todavía.</p>';
+      } else {
+        listaCursos.innerHTML = appInfo.cursos.map(c => {
+          const unis = appInfo.unidades.filter(u => u.curso_id === c.id);
+          const uniBadges = unis.map(u => `<span class="pill pill-blue">U${u.numero}: ${u.total_tareas} tareas (${formatScore(u.total_puntos)} pts)</span>`).join(' ');
+          return `
+            <div class="item-row">
+              <div class="item-row-info">
+                <h4>${escapeHtml(c.materia_nombre)} <span class="pill pill-green">${escapeHtml(c.grupo_codigo)}</span></h4>
+                <p>${escapeHtml(c.periodo || 'Sin periodo')} • ${c.total_alumnos} alumnos</p>
+                <div style="margin-top:6px; display:flex; gap:5px; flex-wrap:wrap;">${uniBadges || '<span class="pill">Sin unidades</span>'}</div>
+              </div>
+              <div class="item-row-actions">
+                <button type="button" class="btn btn-primary btn-sm" onclick="abrirCursoEnFeed(${c.id})">Abrir Feed</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="openUnidadDialog(${c.id})">+ Unidad</button>
+                <button type="button" class="btn btn-danger btn-sm" onclick="eliminarCurso(${c.id})">Eliminar</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // 2. Lista de Materias
+      const listaMat = document.getElementById('lista-materias');
+      listaMat.innerHTML = appInfo.materias.length ? appInfo.materias.map(m => `
+        <div class="item-row">
+          <div class="item-row-info">
+            <h4>${escapeHtml(m.nombre)}</h4>
+            <p>${m.codigo ? 'Clave: ' + escapeHtml(m.codigo) : 'Sin clave'}</p>
+          </div>
+          <div class="item-row-actions">
+            <button type="button" class="btn btn-danger btn-sm" onclick="eliminarMateria(${m.id})">Eliminar</button>
+          </div>
+        </div>
+      `).join('') : '<p class="helper-text">No hay materias registradas.</p>';
+
+      // 3. Lista de Grupos
+      const listaGrp = document.getElementById('lista-grupos');
+      listaGrp.innerHTML = appInfo.grupos.length ? appInfo.grupos.map(g => `
+        <div class="item-row" style="${g.id === selectedManageGrupoId ? 'border-color:var(--primary);' : ''}">
+          <div class="item-row-info">
+            <h4>${escapeHtml(g.codigo)} <span class="pill pill-blue">${g.total_alumnos} alumnos</span></h4>
+            <p>${escapeHtml(g.periodo || '')} ${g.carrera ? '• ' + escapeHtml(g.carrera) : ''}</p>
+          </div>
+          <div class="item-row-actions">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="selectManageGrupo(${g.id})">Ver / Cargar Alumnos</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="eliminarGrupo(${g.id})">✕</button>
+          </div>
+        </div>
+      `).join('') : '<p class="helper-text">No hay grupos registrados.</p>';
+
+      if (!selectedManageGrupoId && appInfo.grupos.length) {
+        selectManageGrupo(appInfo.grupos[0].id);
+      } else if (selectedManageGrupoId && appInfo.grupos.some(g => g.id === selectedManageGrupoId)) {
+        selectManageGrupo(selectedManageGrupoId);
+      }
+
+      // 4. Lista de Docentes
+      const listaDoc = document.getElementById('lista-docentes');
+      listaDoc.innerHTML = appInfo.docentes.map(d => {
+        const isCurrent = d.id === appInfo.docente.id;
+        return `
+          <div class="item-row" style="${isCurrent ? 'border-color:var(--success);' : ''}">
+            <div class="item-row-info">
+              <h4>
+                ${escapeHtml(d.nombre)}
+                ${d.has_password ? '🔒' : ''}
+                <span class="pill ${d.rol === 'admin' ? 'pill-blue' : ''}">${d.rol}</span>
+                ${isCurrent ? '<span class="pill pill-green">Sesión actual</span>' : ''}
+              </h4>
+              <p>@${escapeHtml(d.usuario)} ${d.email ? '• ' + escapeHtml(d.email) : ''} • ${escapeHtml(d.institucion || '')}</p>
+            </div>
+            <div class="item-row-actions">
+              ${!isCurrent ? `<button type="button" class="btn btn-primary btn-sm" onclick="cambiarADocente(${d.id}, ${d.has_password})">Entrar como</button>` : ''}
+              ${!isCurrent && appInfo.docente.rol === 'admin' ? `<button type="button" class="btn btn-danger btn-sm" onclick="eliminarDocente(${d.id})">Eliminar</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function abrirCursoEnFeed(cursoId) {
+      await refreshAll({ cursoId, unidadId: null, tareaId: null });
+      await switchView('feed');
+    }
+
+    async function crearCurso() {
+      const materia_id = parseInt(document.getElementById('curso-materia-sel').value, 10);
+      const grupo_id = parseInt(document.getElementById('curso-grupo-sel').value, 10);
+      const periodo = document.getElementById('curso-periodo-inp').value.trim();
+
+      if (!materia_id || !grupo_id) {
+        showToast('Selecciona una materia y un grupo', 'error');
+        return;
+      }
+
+      const res = await fetch('/api/cursos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ materia_id, grupo_id, periodo, crear_unidad_1: true })
+      });
+      const data = await res.json();
+      if (!res.ok) { showToast(data.error || 'Error creando curso', 'error'); return; }
+
+      showToast('✓ Curso asignado (con Unidad 1 lista)', 'success');
+      await refreshAll({ cursoId: data.curso_id, unidadId: data.unidad_id, tareaId: null });
+    }
+
+    async function eliminarCurso(cursoId) {
+      if (!confirm('¿Eliminar este curso? (Se eliminan sus unidades y tareas, pero el grupo y sus alumnos NO se borran)')) return;
+      const res = await fetch(`/api/cursos/${cursoId}`, { method: 'DELETE' });
+      if (res.ok) {
+        showToast('Curso eliminado', 'success');
+        await refreshAll({ cursoId: null, unidadId: null, tareaId: null });
+      }
+    }
+
+    async function crearMateria() {
+      const codigo = document.getElementById('mat-codigo-inp').value.trim();
+      const nombre = document.getElementById('mat-nombre-inp').value.trim();
+      if (!nombre) { showToast('Escribe el nombre de la materia', 'error'); return; }
+
+      const res = await fetch('/api/materias', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ codigo, nombre })
+      });
+      const data = await res.json();
+      if (!res.ok) { showToast(data.error || 'Error creando materia', 'error'); return; }
+
+      document.getElementById('mat-codigo-inp').value = '';
+      document.getElementById('mat-nombre-inp').value = '';
+      showToast(`✓ Materia "${nombre}" creada`, 'success');
+      await refreshAll();
+    }
+
+    async function eliminarMateria(id) {
+      if (!confirm('¿Eliminar esta materia y sus cursos asociados?')) return;
+      const res = await fetch(`/api/materias/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        showToast('Materia eliminada', 'success');
+        await refreshAll();
+      }
+    }
+
+    async function crearGrupo() {
+      const codigo = document.getElementById('grp-codigo-inp').value.trim();
+      const periodo = document.getElementById('grp-periodo-inp').value.trim();
+      const carrera = document.getElementById('grp-carrera-inp').value.trim();
+      const alumnos_texto = document.getElementById('grp-alumnos-txt').value.trim();
+
+      if (!codigo) { showToast('Escribe el código del grupo (ej. ISC-5)', 'error'); return; }
+
+      const res = await fetch('/api/grupos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ codigo, periodo, carrera, alumnos_texto })
+      });
+      const data = await res.json();
+      if (!res.ok) { showToast(data.error || 'Error creando grupo', 'error'); return; }
+
+      document.getElementById('grp-codigo-inp').value = '';
+      document.getElementById('grp-carrera-inp').value = '';
+      document.getElementById('grp-alumnos-txt').value = '';
+      selectedManageGrupoId = data.grupo.id;
+      showToast(`✓ Grupo ${data.grupo.codigo} creado (${data.grupo.total_alumnos} alumnos)`, 'success');
+      await refreshAll();
+    }
+
+    async function eliminarGrupo(id) {
+      if (!confirm('¿Eliminar este grupo y los cursos vinculados a él?')) return;
+      const res = await fetch(`/api/grupos/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        if (selectedManageGrupoId === id) selectedManageGrupoId = null;
+        showToast('Grupo eliminado', 'success');
+        await refreshAll();
+      }
+    }
+
+    async function selectManageGrupo(grupoId) {
+      selectedManageGrupoId = grupoId;
+      const grp = appInfo.grupos.find(g => g.id === grupoId);
+      if (!grp) return;
+
+      document.getElementById('grp-detail-name').textContent = grp.codigo;
+      document.getElementById('grp-detail-tools').style.display = 'block';
+
+      const res = await fetch(`/api/grupos/${grupoId}/estudiantes`);
+      const data = await res.json();
+      const ests = data.estudiantes || [];
+      document.getElementById('grp-detail-count').textContent = `${ests.length} alumnos`;
+
+      const tbody = document.getElementById('grp-estudiantes-tbody');
+      tbody.innerHTML = ests.length ? ests.map(e => `
+        <tr>
+          <td style="font-family:var(--font-mono); color:var(--text-dim);">${e.numero_lista || ''}</td>
+          <td style="font-family:var(--font-mono);">${escapeHtml(e.matricula)}</td>
+          <td>${escapeHtml(e.nombre_completo)}</td>
+          <td><button type="button" class="btn btn-danger btn-sm" onclick="quitarAlumnoDeGrupo(${grupoId}, ${e.id})">✕</button></td>
+        </tr>
+      `).join('') : '<tr><td colspan="4" style="text-align:center; color:var(--text-dim); padding:16px;">Sin alumnos aún. Importa desde Excel, pega una lista o agrega manualmente.</td></tr>';
+    }
+
+    function togglePasteBox() {
+      const box = document.getElementById('grp-paste-box');
+      box.style.display = box.style.display === 'none' ? 'block' : 'none';
+    }
+
+    async function importarExcelGrupo(input) {
+      const file = input.files[0];
+      if (!file || !selectedManageGrupoId) return;
+      input.value = '';
+
+      const res = await fetch(`/api/grupos/${selectedManageGrupoId}/importar_excel`, {
+        method: 'POST',
+        headers: { 'X-Filename': encodeURIComponent(file.name) },
+        body: file
+      });
+      const data = await res.json();
+      if (!res.ok) { showToast(data.error || 'Error importando Excel', 'error'); return; }
+
+      showToast(`✓ ${data.alumnos_cargados} alumnos importados al grupo`, 'success');
+      await refreshAll();
+    }
+
+    async function importarTextoGrupo() {
+      const texto = document.getElementById('grp-paste-textarea').value.trim();
+      if (!texto || !selectedManageGrupoId) return;
+
+      const res = await fetch(`/api/grupos/${selectedManageGrupoId}/importar_texto`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texto })
+      });
+      const data = await res.json();
+      if (!res.ok) { showToast(data.error || 'Error importando texto', 'error'); return; }
+
+      document.getElementById('grp-paste-textarea').value = '';
+      document.getElementById('grp-paste-box').style.display = 'none';
+      showToast(`✓ ${data.alumnos_cargados} alumnos cargados`, 'success');
+      await refreshAll();
+    }
+
+    async function agregarAlumnoManual() {
+      if (!selectedManageGrupoId) return;
+      const matricula = document.getElementById('add-est-mat').value.trim();
+      const nombre_completo = document.getElementById('add-est-nom').value.trim();
+      if (!matricula || !nombre_completo) {
+        showToast('Ingresa matrícula y nombre completo', 'error');
+        return;
+      }
+
+      const res = await fetch(`/api/grupos/${selectedManageGrupoId}/estudiantes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ matricula, nombre_completo })
+      });
+      const data = await res.json();
+      if (!res.ok) { showToast(data.error || 'Error agregando alumno', 'error'); return; }
+
+      document.getElementById('add-est-mat').value = '';
+      document.getElementById('add-est-nom').value = '';
+      showToast('✓ Alumno agregado al grupo', 'success');
+      await refreshAll();
+    }
+
+    async function quitarAlumnoDeGrupo(grupoId, estId) {
+      if (!confirm('¿Quitar este estudiante del grupo?')) return;
+      const res = await fetch(`/api/grupos/${grupoId}/estudiantes/${estId}`, { method: 'DELETE' });
+      if (res.ok) {
+        showToast('Alumno retirado del grupo', 'success');
+        await refreshAll();
+      }
+    }
+
+    async function crearDocente() {
+      const nombre = document.getElementById('doc-new-nombre').value.trim();
+      const usuario = document.getElementById('doc-new-usuario').value.trim();
+      const rol = document.getElementById('doc-new-rol').value;
+      const institucion = document.getElementById('doc-new-inst').value.trim();
+      const email = document.getElementById('doc-new-email').value.trim();
+      const password = document.getElementById('doc-new-pass').value;
+
+      if (!nombre) { showToast('El nombre del docente es obligatorio', 'error'); return; }
+
+      const res = await fetch('/api/docentes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nombre, usuario, rol, institucion, email, password })
+      });
+      const data = await res.json();
+      if (!res.ok) { showToast(data.error || 'Error creando docente', 'error'); return; }
+
+      document.getElementById('doc-new-nombre').value = '';
+      document.getElementById('doc-new-usuario').value = '';
+      document.getElementById('doc-new-email').value = '';
+      document.getElementById('doc-new-pass').value = '';
+      showToast(`✓ Docente "${data.docente.nombre}" creado (@${data.docente.usuario})`, 'success');
+      await refreshAll();
+    }
+
+    async function eliminarDocente(docenteId) {
+      if (!confirm('¿Eliminar este docente y sus cursos asociados?')) return;
+      const res = await fetch(`/api/docentes/${docenteId}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) { showToast(data.error || 'Error al eliminar docente', 'error'); return; }
+      showToast('Docente eliminado', 'success');
+      await refreshAll();
+    }
+
+    // =========================================================================
+    // ATAJOS Y UTILIDADES
+    // =========================================================================
     function setupKeybindings() {
       window.addEventListener('keydown', (e) => {
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+        if (document.querySelector('dialog[open]')) return;
+        if (document.getElementById('feed-container').style.display === 'none') return;
 
-        if (e.key === 'j' || e.key === 'J') {
-          // Siguiente alumno
-          navigateRelative(1);
-        } else if (e.key === 'k' || e.key === 'K') {
-          // Anterior alumno
-          navigateRelative(-1);
-        }
+        if (e.key === 'j' || e.key === 'J') navigateRelative(1);
+        else if (e.key === 'k' || e.key === 'K') navigateRelative(-1);
       });
     }
 
     function navigateRelative(dir) {
-      if (!currentFeed || !currentFeed.estudiantes) return;
       const cards = Array.from(document.querySelectorAll('.student-card'));
-      const scrollPos = document.getElementById('feed-container').scrollTop;
-      
+      if (!cards.length) return;
+      const container = document.getElementById('feed-container');
+      const scrollPos = container.scrollTop;
+
       let curIdx = 0;
       for (let i = 0; i < cards.length; i++) {
-        if (cards[i].offsetTop >= scrollPos - 20) {
+        if (cards[i].offsetTop >= scrollPos - 30) {
           curIdx = i;
           break;
         }
       }
-
       const targetIdx = Math.max(0, Math.min(cards.length - 1, curIdx + dir));
-      cards[targetIdx].scrollIntoView({ behavior: 'smooth' });
+      cards[targetIdx].scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
-    function openDocenteModal() {
-      document.getElementById('docente-modal').style.display = 'flex';
+    function formatScore(val) {
+      if (val === null || val === undefined || val === '') return '0';
+      const n = Number(val);
+      if (Number.isNaN(n)) return '0';
+      return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, '');
     }
 
-    function closeDocenteModal() {
-      document.getElementById('docente-modal').style.display = 'none';
-    }
-
-    async function saveDocente() {
-      const nombre = document.getElementById('input-docente-nombre').value.trim();
-      const inst = document.getElementById('input-docente-inst').value.trim();
-
-      if (!nombre) return;
-
-      try {
-        const res = await fetch('/api/docente', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ nombre: nombre, institucion: inst })
-        });
-        const data = await res.json();
-        if (data.success) {
-          document.getElementById('docente-name').textContent = nombre;
-          closeDocenteModal();
-          showToast('Docente actualizado');
-        }
-      } catch (e) {
-        console.error(e);
-      }
-    }
-
-    function showToast(msg, isError = false) {
+    function showToast(msg, type = 'success') {
       const toast = document.getElementById('toast');
       toast.textContent = msg;
-      toast.className = isError ? 'show' : 'show success';
-      setTimeout(() => toast.className = '', 3500);
+      toast.className = `show ${type}`;
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { toast.className = ''; }, 3600);
     }
 
     function escapeHtml(text) {
-      if (!text) return '';
-      return text.replace(/&/g, "&amp;")
-                 .replace(/</g, "&lt;")
-                 .replace(/>/g, "&gt;")
-                 .replace(/"/g, "&quot;")
-                 .replace(/'/g, "&#039;");
+      if (text === null || text === undefined) return '';
+      return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
     }
 
-    window.onload = init;
+    window.addEventListener('DOMContentLoaded', init);
   </script>
 </body>
 </html>

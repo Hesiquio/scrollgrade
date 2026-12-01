@@ -1,30 +1,100 @@
 import os
+import re
 import json
-import sqlite3
+import shutil
+import secrets
+import tempfile
 import mimetypes
-from urllib.parse import urlparse, parse_qs
+import sqlite3
+from http.cookies import SimpleCookie
+from urllib.parse import urlparse, parse_qs, unquote
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-from db import get_connection, BASE_DIR
 
-PORT = 8085
+from db import get_connection, init_db, hash_password, verify_password, BASE_DIR
+from ingest import (
+    STORAGE_DIR,
+    RENDERS_DIR,
+    importar_alumnos_excel_a_grupo,
+    importar_alumnos_texto_a_grupo,
+    procesar_zip_en_tarea,
+)
+
+PORT = int(os.environ.get('SCROLLGRADE_PORT', '8085'))
 STATIC_DIR = os.path.join(BASE_DIR, 'static')
+SESSION_COOKIE = 'scrollgrade_session'
+
+
+def _safe_docente(row):
+    if not row:
+        return None
+    d = dict(row)
+    return {
+        'id': d['id'],
+        'nombre': d['nombre'],
+        'usuario': d.get('usuario') or '',
+        'email': d.get('email') or '',
+        'institucion': d.get('institucion') or '',
+        'rol': d.get('rol') or 'docente',
+        'activo': bool(d.get('activo', 1)),
+        'has_password': bool(d.get('password_hash')),
+    }
+
 
 class CalificadorHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
-        # Reducir ruido de logs para imágenes
-        if '/static/renders/' not in args[0]:
+        if args and '/static/renders/' not in str(args[0]):
             super().log_message(format, *args)
 
-    def send_json(self, data, status=200):
+    def send_json(self, data, status=200, extra_headers=None):
         body = json.dumps(data, ensure_ascii=False).encode('utf-8')
         self.send_response(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.send_header('Cache-Control', 'no-store')
+        if extra_headers:
+            for k, v in extra_headers:
+                self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
+
+    def _read_json_body(self):
+        content_length = int(self.headers.get('Content-Length', 0))
+        if content_length <= 0:
+            return {}
+        raw = self.rfile.read(content_length).decode('utf-8')
+        return json.loads(raw)
+
+    def _read_binary_body(self, max_bytes=250 * 1024 * 1024):
+        content_length = int(self.headers.get('Content-Length', 0))
+        if content_length <= 0:
+            raise ValueError('Archivo vacío')
+        if content_length > max_bytes:
+            raise ValueError('El archivo excede el tamaño máximo permitido (250 MB)')
+        return self.rfile.read(content_length)
+
+    def _get_active_docente(self, conn):
+        cur = conn.cursor()
+        cookie_hdr = self.headers.get('Cookie', '')
+        if cookie_hdr:
+            cookie = SimpleCookie()
+            try:
+                cookie.load(cookie_hdr)
+                if SESSION_COOKIE in cookie:
+                    token = cookie[SESSION_COOKIE].value
+                    cur.execute("""
+                        SELECT d.* FROM sesiones s
+                        JOIN docentes d ON s.docente_id = d.id
+                        WHERE s.token = ? AND d.activo = 1
+                    """, (token,))
+                    row = cur.fetchone()
+                    if row:
+                        return row
+            except Exception:
+                pass
+
+        # Fallback: primer docente activo (modo local sin fricción)
+        cur.execute("SELECT * FROM docentes WHERE activo = 1 ORDER BY id ASC LIMIT 1")
+        return cur.fetchone()
 
     def do_HEAD(self):
         self.do_GET()
@@ -32,8 +102,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(200)
         self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Filename')
         self.end_headers()
 
     def do_GET(self):
@@ -41,27 +111,41 @@ class CalificadorHandler(BaseHTTPRequestHandler):
         path = parsed.path
         query = parse_qs(parsed.query)
 
-        # API Endpoints
-        if path == '/api/info':
-            self.handle_api_info()
-            return
-        elif path == '/api/feed':
-            tarea_id = query.get('tarea_id', [1])[0]
-            self.handle_api_feed(int(tarea_id))
-            return
-        elif path == '/api/resumen_unidad':
-            unidad_id = query.get('unidad_id', [1])[0]
-            self.handle_api_resumen_unidad(int(unidad_id))
+        try:
+            if path == '/api/info':
+                self.handle_api_info(query)
+                return
+            elif path == '/api/feed':
+                tarea_id = int(query.get('tarea_id', [0])[0])
+                self.handle_api_feed(tarea_id)
+                return
+            elif path == '/api/resumen_unidad':
+                unidad_id = int(query.get('unidad_id', [0])[0])
+                self.handle_api_resumen_unidad(unidad_id)
+                return
+
+            m_grp_est = re.match(r'^/api/grupos/(\d+)/estudiantes$', path)
+            if m_grp_est:
+                self.handle_get_grupo_estudiantes(int(m_grp_est.group(1)))
+                return
+        except Exception as e:
+            self.send_json({'error': str(e)}, status=500)
             return
 
         # Archivos estáticos y Single Page App
         if path == '/' or path == '/index.html':
             filepath = os.path.join(STATIC_DIR, 'index.html')
         elif path.startswith('/static/'):
-            rel_path = path[len('/static/'):]
-            filepath = os.path.join(STATIC_DIR, rel_path)
+            rel_path = unquote(path[len('/static/'):])
+            filepath = os.path.realpath(os.path.join(STATIC_DIR, rel_path))
+            if not filepath.startswith(os.path.realpath(STATIC_DIR)):
+                self.send_error(403, 'Forbidden')
+                return
         else:
-            filepath = os.path.join(STATIC_DIR, path.lstrip('/'))
+            filepath = os.path.realpath(os.path.join(STATIC_DIR, path.lstrip('/')))
+            if not filepath.startswith(os.path.realpath(STATIC_DIR)):
+                self.send_error(403, 'Forbidden')
+                return
 
         if os.path.isfile(filepath):
             mime_type, _ = mimetypes.guess_type(filepath)
@@ -76,9 +160,13 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 self.send_response(200)
                 self.send_header('Content-Type', mime_type)
                 self.send_header('Content-Length', str(len(content)))
-                self.send_header('Cache-Control', 'public, max-age=3600')
+                if '/renders/' in path:
+                    self.send_header('Cache-Control', 'public, max-age=3600')
+                else:
+                    self.send_header('Cache-Control', 'no-cache')
                 self.end_headers()
-                self.wfile.write(content)
+                if self.command != 'HEAD':
+                    self.wfile.write(content)
             except Exception as e:
                 self.send_error(500, str(e))
         else:
@@ -88,79 +176,743 @@ class CalificadorHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
 
-        content_length = int(self.headers.get('Content-Length', 0))
-        raw_body = self.rfile.read(content_length).decode('utf-8')
         try:
-            body = json.loads(raw_body) if raw_body else {}
+            # Rutas de carga binaria (ZIP / Excel)
+            m_upload_zip = re.match(r'^/api/tareas/(\d+)/upload_zip$', path)
+            if m_upload_zip:
+                self.handle_upload_zip(int(m_upload_zip.group(1)))
+                return
+
+            m_import_xlsx = re.match(r'^/api/grupos/(\d+)/importar_excel$', path)
+            if m_import_xlsx:
+                self.handle_import_excel(int(m_import_xlsx.group(1)))
+                return
+
+            # Rutas JSON
+            try:
+                body = self._read_json_body()
+            except Exception:
+                self.send_json({'error': 'JSON inválido'}, status=400)
+                return
+
+            if path == '/api/calificar':
+                self.handle_api_calificar(body)
+            elif path == '/api/auth/switch':
+                self.handle_auth_switch(body)
+            elif path == '/api/docente':
+                self.handle_update_active_docente(body)
+            elif path == '/api/docentes':
+                self.handle_create_docente(body)
+            elif path == '/api/materias':
+                self.handle_create_materia(body)
+            elif path == '/api/grupos':
+                self.handle_create_grupo(body)
+            elif path == '/api/cursos':
+                self.handle_create_curso(body)
+            elif path == '/api/unidades':
+                self.handle_create_unidad(body)
+            elif path == '/api/tareas':
+                self.handle_create_tarea(body)
+            else:
+                m_grp_est = re.match(r'^/api/grupos/(\d+)/estudiantes$', path)
+                m_grp_txt = re.match(r'^/api/grupos/(\d+)/importar_texto$', path)
+                if m_grp_est:
+                    self.handle_add_estudiante(int(m_grp_est.group(1)), body)
+                elif m_grp_txt:
+                    self.handle_import_texto(int(m_grp_txt.group(1)), body)
+                else:
+                    self.send_json({'error': 'Ruta no encontrada'}, status=404)
+        except sqlite3.IntegrityError as e:
+            self.send_json({'error': f'Ya existe un registro duplicado o conflicto de datos ({e})'}, status=409)
+        except ValueError as e:
+            self.send_json({'error': str(e)}, status=400)
+        except Exception as e:
+            self.send_json({'error': str(e)}, status=500)
+
+    def do_PUT(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        try:
+            body = self._read_json_body()
         except Exception:
-            self.send_json({'error': 'JSON invalido'}, status=400)
+            self.send_json({'error': 'JSON inválido'}, status=400)
             return
 
-        if path == '/api/calificar':
-            self.handle_api_calificar(body)
-        elif path == '/api/docente':
-            self.handle_api_guardar_docente(body)
-        else:
-            self.send_error(404)
+        try:
+            m_doc = re.match(r'^/api/docentes/(\d+)$', path)
+            m_mat = re.match(r'^/api/materias/(\d+)$', path)
+            m_grp = re.match(r'^/api/grupos/(\d+)$', path)
+            m_uni = re.match(r'^/api/unidades/(\d+)$', path)
+            m_tar = re.match(r'^/api/tareas/(\d+)$', path)
 
-    def handle_api_info(self):
+            if m_doc:
+                self.handle_update_docente(int(m_doc.group(1)), body)
+            elif m_mat:
+                self.handle_update_materia(int(m_mat.group(1)), body)
+            elif m_grp:
+                self.handle_update_grupo(int(m_grp.group(1)), body)
+            elif m_uni:
+                self.handle_update_unidad(int(m_uni.group(1)), body)
+            elif m_tar:
+                self.handle_update_tarea(int(m_tar.group(1)), body)
+            else:
+                self.send_json({'error': 'Ruta no encontrada'}, status=404)
+        except sqlite3.IntegrityError as e:
+            self.send_json({'error': f'Conflicto de unicidad ({e})'}, status=409)
+        except Exception as e:
+            self.send_json({'error': str(e)}, status=500)
+
+    def do_DELETE(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        try:
+            m_doc = re.match(r'^/api/docentes/(\d+)$', path)
+            m_mat = re.match(r'^/api/materias/(\d+)$', path)
+            m_grp = re.match(r'^/api/grupos/(\d+)$', path)
+            m_grp_est = re.match(r'^/api/grupos/(\d+)/estudiantes/(\d+)$', path)
+            m_cur = re.match(r'^/api/cursos/(\d+)$', path)
+            m_uni = re.match(r'^/api/unidades/(\d+)$', path)
+            m_tar = re.match(r'^/api/tareas/(\d+)$', path)
+
+            if m_doc:
+                self.handle_delete_docente(int(m_doc.group(1)))
+            elif m_mat:
+                self.handle_delete_materia(int(m_mat.group(1)))
+            elif m_grp_est:
+                self.handle_remove_estudiante(int(m_grp_est.group(1)), int(m_grp_est.group(2)))
+            elif m_grp:
+                self.handle_delete_grupo(int(m_grp.group(1)))
+            elif m_cur:
+                self.handle_delete_curso(int(m_cur.group(1)))
+            elif m_uni:
+                self.handle_delete_unidad(int(m_uni.group(1)))
+            elif m_tar:
+                self.handle_delete_tarea(int(m_tar.group(1)))
+            else:
+                self.send_json({'error': 'Ruta no encontrada'}, status=404)
+        except Exception as e:
+            self.send_json({'error': str(e)}, status=500)
+
+    # ------------------------------------------------------------------
+    # INFO GENERAL Y SESIÓN DE DOCENTES
+    # ------------------------------------------------------------------
+    def handle_api_info(self, query):
         conn = get_connection()
         cur = conn.cursor()
 
-        cur.execute("SELECT * FROM docentes LIMIT 1")
-        docente = dict(cur.fetchone() or {'nombre': 'Hesiquio Zarate Landa', 'institucion': 'ITSE'})
+        docente_row = self._get_active_docente(conn)
+        docente_activo = _safe_docente(docente_row)
+        docente_id = docente_activo['id'] if docente_activo else 1
 
-        cur.execute("SELECT * FROM materias ORDER BY id ASC")
+        cur.execute("SELECT * FROM docentes WHERE activo = 1 ORDER BY id ASC")
+        docentes = [_safe_docente(r) for r in cur.fetchall()]
+
+        cur.execute("SELECT * FROM materias ORDER BY nombre ASC")
         materias = [dict(r) for r in cur.fetchall()]
 
-        cur.execute("SELECT * FROM grupos ORDER BY id ASC")
+        cur.execute("""
+            SELECT g.*, COUNT(ge.estudiante_id) as total_alumnos
+            FROM grupos g
+            LEFT JOIN grupo_estudiantes ge ON g.id = ge.grupo_id
+            GROUP BY g.id
+            ORDER BY g.codigo ASC, g.periodo DESC
+        """)
         grupos = [dict(r) for r in cur.fetchall()]
 
-        cur.execute("SELECT * FROM unidades ORDER BY numero ASC")
-        unidades = [dict(r) for r in cur.fetchall()]
+        cur.execute("""
+            SELECT
+                c.id, c.docente_id, c.materia_id, c.grupo_id, c.periodo,
+                m.nombre as materia_nombre, m.codigo as materia_codigo,
+                g.codigo as grupo_codigo, g.carrera as grupo_carrera,
+                d.nombre as docente_nombre,
+                (SELECT COUNT(*) FROM grupo_estudiantes ge WHERE ge.grupo_id = c.grupo_id) as total_alumnos,
+                (SELECT COUNT(*) FROM unidades u WHERE u.curso_id = c.id) as total_unidades
+            FROM cursos c
+            JOIN materias m ON c.materia_id = m.id
+            JOIN grupos g ON c.grupo_id = g.id
+            JOIN docentes d ON c.docente_id = d.id
+            WHERE c.docente_id = ?
+            ORDER BY c.id ASC
+        """, (docente_id,))
+        cursos = [dict(r) for r in cur.fetchall()]
 
-        cur.execute("SELECT * FROM tareas ORDER BY id ASC")
-        tareas = [dict(r) for r in cur.fetchall()]
+        curso_ids = [c['id'] for c in cursos]
+        if curso_ids:
+            placeholders = ','.join('?' for _ in curso_ids)
+            cur.execute(f"""
+                SELECT
+                    u.*,
+                    (SELECT COUNT(*) FROM tareas t WHERE t.unidad_id = u.id) as total_tareas,
+                    (SELECT COALESCE(SUM(t.puntos_maximos), 0) FROM tareas t WHERE t.unidad_id = u.id) as total_puntos
+                FROM unidades u
+                WHERE u.curso_id IN ({placeholders})
+                ORDER BY u.curso_id ASC, u.numero ASC
+            """, curso_ids)
+            unidades = [dict(r) for r in cur.fetchall()]
+        else:
+            unidades = []
+
+        unidad_ids = [u['id'] for u in unidades]
+        if unidad_ids:
+            placeholders = ','.join('?' for _ in unidad_ids)
+            cur.execute(f"""
+                SELECT
+                    t.*,
+                    u.curso_id,
+                    c.grupo_id,
+                    (SELECT COUNT(*) FROM grupo_estudiantes ge WHERE ge.grupo_id = c.grupo_id) as total_alumnos,
+                    (SELECT COUNT(*) FROM entregas e WHERE e.tarea_id = t.id AND e.total_paginas > 0 AND e.estado != 'no_entrego') as entregados,
+                    (SELECT COUNT(*) FROM entregas e WHERE e.tarea_id = t.id AND e.estado = 'calificado' AND e.calificacion IS NOT NULL) as calificados
+                FROM tareas t
+                JOIN unidades u ON t.unidad_id = u.id
+                JOIN cursos c ON u.curso_id = c.id
+                WHERE t.unidad_id IN ({placeholders})
+                ORDER BY t.id ASC
+            """, unidad_ids)
+            tareas = [dict(r) for r in cur.fetchall()]
+        else:
+            tareas = []
 
         conn.close()
         self.send_json({
-            'docente': docente,
+            'docente': docente_activo,
+            'docentes': docentes,
             'materias': materias,
             'grupos': grupos,
+            'cursos': cursos,
             'unidades': unidades,
-            'tareas': tareas
+            'tareas': tareas,
         })
 
-    def handle_api_guardar_docente(self, body):
-        nombre = body.get('nombre', '').strip()
-        institucion = body.get('institucion', '').strip()
+    def handle_auth_switch(self, body):
+        docente_id = body.get('docente_id')
+        password = body.get('password', '')
+        if not docente_id:
+            self.send_json({'error': 'docente_id requerido'}, status=400)
+            return
+
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT * FROM docentes WHERE id = ? AND activo = 1", (int(docente_id),))
+        row = cur.fetchone()
+        if not row:
+            conn.close()
+            self.send_json({'error': 'Docente no encontrado'}, status=404)
+            return
+
+        if row['password_hash']:
+            if not password:
+                conn.close()
+                self.send_json({'error': 'Este perfil requiere contraseña', 'password_required': True}, status=401)
+                return
+            if not verify_password(password, row['password_hash']):
+                conn.close()
+                self.send_json({'error': 'Contraseña incorrecta', 'password_required': True}, status=401)
+                return
+
+        token = secrets.token_urlsafe(32)
+        cur.execute("INSERT INTO sesiones (token, docente_id) VALUES (?, ?)", (token, row['id']))
+        conn.commit()
+        conn.close()
+
+        cookie_header = f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
+        self.send_json(
+            {'success': True, 'docente': _safe_docente(row)},
+            extra_headers=[('Set-Cookie', cookie_header)]
+        )
+
+    def handle_create_docente(self, body):
+        nombre = (body.get('nombre') or '').strip()
+        usuario = (body.get('usuario') or '').strip().lower()
+        email = (body.get('email') or '').strip()
+        institucion = (body.get('institucion') or 'ITSE').strip()
+        password = body.get('password') or ''
+        rol = body.get('rol') if body.get('rol') in ('admin', 'docente') else 'docente'
+
+        if not nombre:
+            self.send_json({'error': 'El nombre del docente es obligatorio'}, status=400)
+            return
+        if not usuario:
+            base = ''.join(ch for ch in nombre.split()[0].lower() if ch.isalnum()) or 'docente'
+            usuario = f"{base}_{secrets.token_hex(2)}"
+
+        pw_hash = hash_password(password) if password else ''
+
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("""
+            INSERT INTO docentes (nombre, usuario, email, institucion, password_hash, rol, activo)
+            VALUES (?, ?, ?, ?, ?, ?, 1)
+        """, (nombre, usuario, email, institucion, pw_hash, rol))
+        new_id = cur.lastrowid
+        cur.execute("SELECT * FROM docentes WHERE id = ?", (new_id,))
+        doc = _safe_docente(cur.fetchone())
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True, 'docente': doc}, status=201)
+
+    def handle_update_active_docente(self, body):
+        conn = get_connection()
+        active = self._get_active_docente(conn)
+        conn.close()
+        if not active:
+            self.send_json({'error': 'No hay docente activo'}, status=404)
+            return
+        self.handle_update_docente(active['id'], body)
+
+    def handle_update_docente(self, docente_id, body):
+        nombre = (body.get('nombre') or '').strip()
+        institucion = (body.get('institucion') or '').strip()
+        email = (body.get('email') or '').strip()
+        usuario = (body.get('usuario') or '').strip().lower()
+        new_password = body.get('password')
+        clear_password = bool(body.get('clear_password', False))
+        rol = body.get('rol')
+
         if not nombre:
             self.send_json({'error': 'El nombre es obligatorio'}, status=400)
             return
 
         conn = get_connection()
         cur = conn.cursor()
-        cur.execute("SELECT id FROM docentes LIMIT 1")
+        cur.execute("SELECT * FROM docentes WHERE id = ?", (docente_id,))
         row = cur.fetchone()
-        if row:
-            cur.execute("UPDATE docentes SET nombre = ?, institucion = ? WHERE id = ?", (nombre, institucion, row['id']))
-        else:
-            cur.execute("INSERT INTO docentes (nombre, institucion) VALUES (?, ?)", (nombre, institucion))
+        if not row:
+            conn.close()
+            self.send_json({'error': 'Docente no encontrado'}, status=404)
+            return
+
+        final_usuario = usuario or row['usuario']
+        final_rol = rol if rol in ('admin', 'docente') else row['rol']
+        final_pw = row['password_hash']
+        if clear_password:
+            final_pw = ''
+        elif new_password:
+            final_pw = hash_password(new_password)
+
+        cur.execute("""
+            UPDATE docentes
+            SET nombre = ?, usuario = ?, email = ?, institucion = ?, password_hash = ?, rol = ?
+            WHERE id = ?
+        """, (nombre, final_usuario, email, institucion, final_pw, final_rol, docente_id))
+        cur.execute("SELECT * FROM docentes WHERE id = ?", (docente_id,))
+        updated = _safe_docente(cur.fetchone())
         conn.commit()
         conn.close()
-        self.send_json({'success': True, 'nombre': nombre, 'institucion': institucion})
+        self.send_json({'success': True, 'docente': updated})
 
+    def handle_delete_docente(self, docente_id):
+        conn = get_connection()
+        cur = conn.cursor()
+        active = self._get_active_docente(conn)
+        cur.execute("SELECT COUNT(*) as c FROM docentes WHERE activo = 1")
+        if cur.fetchone()['c'] <= 1:
+            conn.close()
+            self.send_json({'error': 'Debe quedar al menos un docente activo en el sistema'}, status=400)
+            return
+        if active and active['id'] == docente_id:
+            conn.close()
+            self.send_json({'error': 'Cambia primero a otro docente antes de eliminar este perfil'}, status=400)
+            return
+        cur.execute("DELETE FROM docentes WHERE id = ?", (docente_id,))
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True})
+
+    # ------------------------------------------------------------------
+    # MATERIAS
+    # ------------------------------------------------------------------
+    def handle_create_materia(self, body):
+        nombre = (body.get('nombre') or '').strip()
+        codigo = (body.get('codigo') or '').strip().upper()
+        if not nombre:
+            self.send_json({'error': 'El nombre de la materia es obligatorio'}, status=400)
+            return
+
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("INSERT INTO materias (codigo, nombre) VALUES (?, ?)", (codigo, nombre))
+        new_id = cur.lastrowid
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True, 'materia': {'id': new_id, 'codigo': codigo, 'nombre': nombre}}, status=201)
+
+    def handle_update_materia(self, materia_id, body):
+        nombre = (body.get('nombre') or '').strip()
+        codigo = (body.get('codigo') or '').strip().upper()
+        if not nombre:
+            self.send_json({'error': 'El nombre de la materia es obligatorio'}, status=400)
+            return
+
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("UPDATE materias SET codigo = ?, nombre = ? WHERE id = ?", (codigo, nombre, materia_id))
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True})
+
+    def handle_delete_materia(self, materia_id):
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("DELETE FROM materias WHERE id = ?", (materia_id,))
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True})
+
+    # ------------------------------------------------------------------
+    # GRUPOS Y ESTUDIANTES
+    # ------------------------------------------------------------------
+    def handle_create_grupo(self, body):
+        codigo = (body.get('codigo') or '').strip().upper()
+        periodo = (body.get('periodo') or '').strip()
+        carrera = (body.get('carrera') or '').strip()
+        alumnos_texto = (body.get('alumnos_texto') or '').strip()
+
+        if not codigo:
+            self.send_json({'error': 'El código del grupo (ej. ISC-5, ISMA-3) es obligatorio'}, status=400)
+            return
+
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("INSERT INTO grupos (codigo, periodo, carrera) VALUES (?, ?, ?)", (codigo, periodo, carrera))
+        grupo_id = cur.lastrowid
+        conn.commit()
+        conn.close()
+
+        alumnos_cargados = 0
+        if alumnos_texto:
+            alumnos_cargados = importar_alumnos_texto_a_grupo(alumnos_texto, grupo_id)
+
+        self.send_json({
+            'success': True,
+            'grupo': {
+                'id': grupo_id,
+                'codigo': codigo,
+                'periodo': periodo,
+                'carrera': carrera,
+                'total_alumnos': alumnos_cargados
+            }
+        }, status=201)
+
+    def handle_update_grupo(self, grupo_id, body):
+        codigo = (body.get('codigo') or '').strip().upper()
+        periodo = (body.get('periodo') or '').strip()
+        carrera = (body.get('carrera') or '').strip()
+        if not codigo:
+            self.send_json({'error': 'El código del grupo es obligatorio'}, status=400)
+            return
+
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("UPDATE grupos SET codigo = ?, periodo = ?, carrera = ? WHERE id = ?", (codigo, periodo, carrera, grupo_id))
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True})
+
+    def handle_delete_grupo(self, grupo_id):
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("DELETE FROM grupos WHERE id = ?", (grupo_id,))
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True})
+
+    def handle_get_grupo_estudiantes(self, grupo_id):
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT e.id, ge.numero_lista, e.matricula, e.nombre_completo
+            FROM grupo_estudiantes ge
+            JOIN estudiantes e ON ge.estudiante_id = e.id
+            WHERE ge.grupo_id = ?
+            ORDER BY ge.numero_lista ASC, e.nombre_completo ASC
+        """, (grupo_id,))
+        estudiantes = [dict(r) for r in cur.fetchall()]
+        conn.close()
+        self.send_json({'grupo_id': grupo_id, 'estudiantes': estudiantes})
+
+    def handle_add_estudiante(self, grupo_id, body):
+        matricula = (body.get('matricula') or '').strip()
+        nombre = ' '.join((body.get('nombre_completo') or '').strip().split())
+        numero_lista = body.get('numero_lista')
+
+        if not matricula or not nombre:
+            self.send_json({'error': 'Matrícula y nombre completo son obligatorios'}, status=400)
+            return
+
+        conn = get_connection()
+        cur = conn.cursor()
+        if not numero_lista:
+            cur.execute("SELECT COALESCE(MAX(numero_lista), 0) + 1 as nxt FROM grupo_estudiantes WHERE grupo_id = ?", (grupo_id,))
+            numero_lista = cur.fetchone()['nxt']
+        else:
+            numero_lista = int(numero_lista)
+
+        cur.execute("""
+            INSERT INTO estudiantes (matricula, nombre_completo)
+            VALUES (?, ?)
+            ON CONFLICT(matricula) DO UPDATE SET nombre_completo = excluded.nombre_completo
+        """, (matricula, nombre))
+        cur.execute("SELECT id FROM estudiantes WHERE matricula = ?", (matricula,))
+        est_id = cur.fetchone()['id']
+
+        cur.execute("""
+            INSERT INTO grupo_estudiantes (grupo_id, estudiante_id, numero_lista)
+            VALUES (?, ?, ?)
+            ON CONFLICT(grupo_id, estudiante_id) DO UPDATE SET numero_lista = excluded.numero_lista
+        """, (grupo_id, est_id, numero_lista))
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True, 'estudiante': {'id': est_id, 'matricula': matricula, 'nombre_completo': nombre, 'numero_lista': numero_lista}}, status=201)
+
+    def handle_remove_estudiante(self, grupo_id, est_id):
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("DELETE FROM grupo_estudiantes WHERE grupo_id = ? AND estudiante_id = ?", (grupo_id, est_id))
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True})
+
+    def handle_import_excel(self, grupo_id):
+        data = self._read_binary_body()
+        with tempfile.NamedTemporaryFile(suffix='.xlsx', delete=False) as tmp:
+            tmp.write(data)
+            tmp_path = tmp.name
+        try:
+            cargados = importar_alumnos_excel_a_grupo(tmp_path, grupo_id)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        self.send_json({'success': True, 'grupo_id': grupo_id, 'alumnos_cargados': cargados})
+
+    def handle_import_texto(self, grupo_id, body):
+        texto = body.get('texto') or ''
+        cargados = importar_alumnos_texto_a_grupo(texto, grupo_id)
+        self.send_json({'success': True, 'grupo_id': grupo_id, 'alumnos_cargados': cargados})
+
+    # ------------------------------------------------------------------
+    # CURSOS (MATERIA + GRUPO + DOCENTE)
+    # ------------------------------------------------------------------
+    def handle_create_curso(self, body):
+        materia_id = body.get('materia_id')
+        grupo_id = body.get('grupo_id')
+        periodo = (body.get('periodo') or '').strip()
+        crear_unidad_1 = body.get('crear_unidad_1', True)
+
+        if not materia_id or not grupo_id:
+            self.send_json({'error': 'Debes seleccionar una materia y un grupo'}, status=400)
+            return
+
+        conn = get_connection()
+        cur = conn.cursor()
+        active_doc = self._get_active_docente(conn)
+        docente_id = int(body.get('docente_id') or active_doc['id'])
+
+        if not periodo:
+            cur.execute("SELECT periodo FROM grupos WHERE id = ?", (int(grupo_id),))
+            g_row = cur.fetchone()
+            periodo = (g_row['periodo'] if g_row else '') or ''
+
+        cur.execute(
+            "INSERT INTO cursos (docente_id, materia_id, grupo_id, periodo) VALUES (?, ?, ?, ?)",
+            (docente_id, int(materia_id), int(grupo_id), periodo)
+        )
+        curso_id = cur.lastrowid
+
+        unidad_id = None
+        if crear_unidad_1:
+            cur.execute(
+                "INSERT INTO unidades (curso_id, numero, nombre) VALUES (?, 1, 'Unidad 1')",
+                (curso_id,)
+            )
+            unidad_id = cur.lastrowid
+
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True, 'curso_id': curso_id, 'unidad_id': unidad_id}, status=201)
+
+    def handle_delete_curso(self, curso_id):
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("DELETE FROM cursos WHERE id = ?", (curso_id,))
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True})
+
+    # ------------------------------------------------------------------
+    # UNIDADES TEMÁTICAS
+    # ------------------------------------------------------------------
+    def handle_create_unidad(self, body):
+        curso_id = body.get('curso_id')
+        numero = body.get('numero')
+        nombre = (body.get('nombre') or '').strip()
+
+        if not curso_id:
+            self.send_json({'error': 'curso_id requerido'}, status=400)
+            return
+
+        conn = get_connection()
+        cur = conn.cursor()
+        if not numero:
+            cur.execute("SELECT COALESCE(MAX(numero), 0) + 1 as nxt FROM unidades WHERE curso_id = ?", (int(curso_id),))
+            numero = cur.fetchone()['nxt']
+        else:
+            numero = int(numero)
+
+        if not nombre:
+            nombre = f'Unidad {numero}'
+
+        cur.execute(
+            "INSERT INTO unidades (curso_id, numero, nombre) VALUES (?, ?, ?)",
+            (int(curso_id), numero, nombre)
+        )
+        unidad_id = cur.lastrowid
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True, 'unidad': {'id': unidad_id, 'curso_id': int(curso_id), 'numero': numero, 'nombre': nombre}}, status=201)
+
+    def handle_update_unidad(self, unidad_id, body):
+        nombre = (body.get('nombre') or '').strip()
+        numero = body.get('numero')
+        if not nombre:
+            self.send_json({'error': 'El nombre de la unidad es obligatorio'}, status=400)
+            return
+
+        conn = get_connection()
+        cur = conn.cursor()
+        if numero is not None:
+            cur.execute("UPDATE unidades SET numero = ?, nombre = ? WHERE id = ?", (int(numero), nombre, unidad_id))
+        else:
+            cur.execute("UPDATE unidades SET nombre = ? WHERE id = ?", (nombre, unidad_id))
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True})
+
+    def handle_delete_unidad(self, unidad_id):
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT id FROM tareas WHERE unidad_id = ?", (unidad_id,))
+        t_ids = [r['id'] for r in cur.fetchall()]
+        cur.execute("DELETE FROM unidades WHERE id = ?", (unidad_id,))
+        conn.commit()
+        conn.close()
+
+        for tid in t_ids:
+            self._cleanup_tarea_files(tid)
+        self.send_json({'success': True})
+
+    # ------------------------------------------------------------------
+    # TAREAS Y CARGA DE ZIP
+    # ------------------------------------------------------------------
+    def handle_create_tarea(self, body):
+        unidad_id = body.get('unidad_id')
+        titulo = (body.get('titulo') or '').strip()
+        descripcion = (body.get('descripcion') or '').strip()
+        puntos_maximos = body.get('puntos_maximos', 100.0)
+
+        if not unidad_id or not titulo:
+            self.send_json({'error': 'Debes indicar la unidad y el título de la tarea'}, status=400)
+            return
+
+        puntos_val = float(puntos_maximos)
+        if puntos_val <= 0:
+            self.send_json({'error': 'El puntaje máximo debe ser mayor que 0'}, status=400)
+            return
+
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO tareas (unidad_id, titulo, descripcion, ponderacion, puntos_maximos) VALUES (?, ?, ?, ?, ?)",
+            (int(unidad_id), titulo, descripcion, puntos_val, puntos_val)
+        )
+        tarea_id = cur.lastrowid
+        conn.commit()
+        conn.close()
+        self.send_json({
+            'success': True,
+            'tarea': {
+                'id': tarea_id,
+                'unidad_id': int(unidad_id),
+                'titulo': titulo,
+                'descripcion': descripcion,
+                'puntos_maximos': puntos_val
+            }
+        }, status=201)
+
+    def handle_update_tarea(self, tarea_id, body):
+        titulo = (body.get('titulo') or '').strip()
+        descripcion = (body.get('descripcion') or '').strip()
+        puntos_maximos = body.get('puntos_maximos')
+
+        if not titulo:
+            self.send_json({'error': 'El título de la tarea es obligatorio'}, status=400)
+            return
+
+        puntos_val = float(puntos_maximos) if puntos_maximos is not None else 100.0
+        if puntos_val <= 0:
+            self.send_json({'error': 'El puntaje máximo debe ser mayor que 0'}, status=400)
+            return
+
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute(
+            "UPDATE tareas SET titulo = ?, descripcion = ?, ponderacion = ?, puntos_maximos = ? WHERE id = ?",
+            (titulo, descripcion, puntos_val, puntos_val, tarea_id)
+        )
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True})
+
+    def _cleanup_tarea_files(self, tarea_id):
+        for path in (os.path.join(STORAGE_DIR, f'tarea_{tarea_id}'), os.path.join(RENDERS_DIR, f'tarea_{tarea_id}')):
+            if os.path.isdir(path):
+                shutil.rmtree(path, ignore_errors=True)
+
+    def handle_delete_tarea(self, tarea_id):
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("DELETE FROM tareas WHERE id = ?", (tarea_id,))
+        conn.commit()
+        conn.close()
+        self._cleanup_tarea_files(tarea_id)
+        self.send_json({'success': True})
+
+    def handle_upload_zip(self, tarea_id):
+        data = self._read_binary_body()
+        with tempfile.NamedTemporaryFile(suffix='.zip', delete=False) as tmp:
+            tmp.write(data)
+            tmp_path = tmp.name
+        try:
+            report = procesar_zip_en_tarea(tmp_path, tarea_id)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        self.send_json({'success': True, **report})
+
+    # ------------------------------------------------------------------
+    # FEED DE REVISIÓN, CALIFICACIÓN Y RESUMEN DE UNIDAD
+    # ------------------------------------------------------------------
     def handle_api_feed(self, tarea_id):
         conn = get_connection()
         cur = conn.cursor()
 
-        # Datos de la tarea
         cur.execute("""
-            SELECT t.*, u.grupo_id, u.numero as unidad_numero, g.codigo as grupo_codigo, m.nombre as materia_nombre
+            SELECT
+                t.*,
+                u.curso_id,
+                u.numero as unidad_numero,
+                u.nombre as unidad_nombre,
+                c.grupo_id,
+                g.codigo as grupo_codigo,
+                m.nombre as materia_nombre,
+                m.codigo as materia_codigo
             FROM tareas t
             JOIN unidades u ON t.unidad_id = u.id
-            JOIN grupos g ON u.grupo_id = g.id
-            JOIN materias m ON g.materia_id = m.id
+            JOIN cursos c ON u.curso_id = c.id
+            JOIN grupos g ON c.grupo_id = g.id
+            JOIN materias m ON c.materia_id = m.id
             WHERE t.id = ?
         """, (tarea_id,))
         tarea = cur.fetchone()
@@ -171,25 +923,24 @@ class CalificadorHandler(BaseHTTPRequestHandler):
 
         tarea_dict = dict(tarea)
 
-        # Estudiantes y entregas ordenados por número de lista
         cur.execute("""
-            SELECT 
+            SELECT
                 e.id as estudiante_id,
                 ge.numero_lista,
                 e.matricula,
                 e.nombre_completo,
                 COALESCE(ent.id, 0) as entrega_id,
                 ent.pdf_filename,
-                ent.total_paginas,
+                COALESCE(ent.total_paginas, 0) as total_paginas,
                 ent.calificacion,
                 ent.observaciones,
-                ent.estado,
+                COALESCE(ent.estado, 'pendiente') as estado,
                 ent.fecha_calificacion
             FROM grupo_estudiantes ge
             JOIN estudiantes e ON ge.estudiante_id = e.id
             LEFT JOIN entregas ent ON ent.estudiante_id = e.id AND ent.tarea_id = ?
             WHERE ge.grupo_id = ?
-            ORDER BY ge.numero_lista ASC
+            ORDER BY ge.numero_lista ASC, e.nombre_completo ASC
         """, (tarea_id, tarea['grupo_id']))
 
         estudiantes = []
@@ -201,12 +952,11 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             est_id = item['estudiante_id']
             tot_p = item['total_paginas'] or 0
 
-            # URLs de las imágenes de las páginas
             pages = []
             if tot_p > 0 and item['estado'] != 'no_entrego':
                 pages = [f'/static/renders/tarea_{tarea_id}/est_{est_id}/page_{p:03d}.png' for p in range(1, tot_p + 1)]
                 entregados_count += 1
-            elif item['estado'] == 'no_entrego':
+            elif item['estado'] == 'no_entrego' and item['calificacion'] is None:
                 item['calificacion'] = 0.0
 
             if item['calificacion'] is not None and item['estado'] == 'calificado':
@@ -228,22 +978,32 @@ class CalificadorHandler(BaseHTTPRequestHandler):
         tarea_id = body.get('tarea_id')
         estudiante_id = body.get('estudiante_id')
         calificacion = body.get('calificacion')
-        observaciones = body.get('observaciones', '').strip()
+        observaciones = (body.get('observaciones') or '').strip()
 
         if tarea_id is None or estudiante_id is None:
             self.send_json({'error': 'Datos insuficientes'}, status=400)
             return
 
-        try:
-            calif_val = float(calificacion) if calificacion is not None and calificacion != '' else None
-        except ValueError:
-            self.send_json({'error': 'Calificación numérica inválida'}, status=400)
-            return
+        if calificacion is not None and calificacion != '':
+            calif_val = float(calificacion)
+            if calif_val < 0:
+                self.send_json({'error': 'La calificación no puede ser negativa'}, status=400)
+                return
+        else:
+            calif_val = None
 
         conn = get_connection()
         cur = conn.cursor()
 
-        nuevo_estado = 'calificado' if calif_val is not None else 'pendiente'
+        # Determinar estado si se limpia la calificación
+        cur.execute("SELECT moodle_folder, total_paginas FROM entregas WHERE tarea_id = ? AND estudiante_id = ?", (tarea_id, estudiante_id))
+        existing = cur.fetchone()
+        if calif_val is not None:
+            nuevo_estado = 'calificado'
+        elif existing and existing['moodle_folder'] == 'NO_ENTREGO' and (existing['total_paginas'] or 0) == 0:
+            nuevo_estado = 'no_entrego'
+        else:
+            nuevo_estado = 'pendiente'
 
         cur.execute("""
             INSERT INTO entregas (tarea_id, estudiante_id, calificacion, observaciones, estado, fecha_calificacion)
@@ -271,12 +1031,18 @@ class CalificadorHandler(BaseHTTPRequestHandler):
         conn = get_connection()
         cur = conn.cursor()
 
-        # Unidad y grupo
         cur.execute("""
-            SELECT u.*, g.codigo as grupo_codigo, m.nombre as materia_nombre
+            SELECT
+                u.*,
+                c.grupo_id,
+                c.periodo,
+                g.codigo as grupo_codigo,
+                m.nombre as materia_nombre,
+                m.codigo as materia_codigo
             FROM unidades u
-            JOIN grupos g ON u.grupo_id = g.id
-            JOIN materias m ON g.materia_id = m.id
+            JOIN cursos c ON u.curso_id = c.id
+            JOIN grupos g ON c.grupo_id = g.id
+            JOIN materias m ON c.materia_id = m.id
             WHERE u.id = ?
         """, (unidad_id,))
         unidad = cur.fetchone()
@@ -285,37 +1051,48 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             self.send_json({'error': 'Unidad no encontrada'}, status=404)
             return
 
-        # Tareas de esta unidad
-        cur.execute("SELECT id, titulo, puntos_maximos FROM tareas WHERE unidad_id = ? ORDER BY id ASC", (unidad_id,))
+        cur.execute(
+            "SELECT id, titulo, puntos_maximos FROM tareas WHERE unidad_id = ? ORDER BY id ASC",
+            (unidad_id,)
+        )
         tareas = [dict(t) for t in cur.fetchall()]
+        total_puntos_posibles = round(sum((t['puntos_maximos'] or 0) for t in tareas), 2)
 
-        # Alumnos y calificaciones
         cur.execute("""
             SELECT e.id as estudiante_id, ge.numero_lista, e.matricula, e.nombre_completo
             FROM grupo_estudiantes ge
             JOIN estudiantes e ON ge.estudiante_id = e.id
             WHERE ge.grupo_id = ?
-            ORDER BY ge.numero_lista ASC
+            ORDER BY ge.numero_lista ASC, e.nombre_completo ASC
         """, (unidad['grupo_id'],))
         alumnos = [dict(a) for a in cur.fetchall()]
 
-        # Obtener notas para cada tarea
+        # Obtener todas las entregas de las tareas de esta unidad en un solo query
+        entregas_map = {}
+        if tareas:
+            t_ids = [t['id'] for t in tareas]
+            placeholders = ','.join('?' for _ in t_ids)
+            cur.execute(f"""
+                SELECT tarea_id, estudiante_id, calificacion, estado, observaciones
+                FROM entregas
+                WHERE tarea_id IN ({placeholders})
+            """, t_ids)
+            for row in cur.fetchall():
+                entregas_map[(row['tarea_id'], row['estudiante_id'])] = dict(row)
+
         resumen_alumnos = []
         for al in alumnos:
             notas = {}
             suma_unidad = 0.0
-            todas_calificadas = True
+            todas_calificadas = bool(tareas)
+            obs_list = []
+
             for t in tareas:
-                cur.execute("""
-                    SELECT calificacion, estado, observaciones 
-                    FROM entregas 
-                    WHERE tarea_id = ? AND estudiante_id = ?
-                """, (t['id'], al['estudiante_id']))
-                row_e = cur.fetchone()
+                row_e = entregas_map.get((t['id'], al['estudiante_id']))
                 calif = row_e['calificacion'] if row_e else None
-                obs = row_e['observaciones'] if row_e else ''
+                obs = (row_e['observaciones'] or '').strip() if row_e else ''
                 estado = row_e['estado'] if row_e else 'pendiente'
-                notas[t['id']] = {
+                notas[str(t['id'])] = {
                     'calificacion': calif,
                     'estado': estado,
                     'observaciones': obs
@@ -324,13 +1101,17 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                     suma_unidad += calif
                 else:
                     todas_calificadas = False
+                if obs:
+                    obs_list.append(f"{t['titulo']}: {obs}" if len(tareas) > 1 else obs)
 
             resumen_alumnos.append({
+                'estudiante_id': al['estudiante_id'],
                 'numero_lista': al['numero_lista'],
                 'matricula': al['matricula'],
                 'nombre_completo': al['nombre_completo'],
                 'notas': notas,
                 'suma_unidad': round(suma_unidad, 2),
+                'observaciones_resumen': ' | '.join(obs_list),
                 'completo': todas_calificadas
             })
 
@@ -338,14 +1119,22 @@ class CalificadorHandler(BaseHTTPRequestHandler):
         self.send_json({
             'unidad': dict(unidad),
             'tareas': tareas,
+            'total_puntos_posibles': total_puntos_posibles,
             'alumnos': resumen_alumnos
         })
 
+
+class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+
 def run_server(port=PORT):
+    init_db()
     server_address = ('', port)
-    httpd = ThreadingHTTPServer(server_address, CalificadorHandler)
-    print(f"Servidor de Calificación iniciado en http://localhost:{port}")
+    httpd = ReusableThreadingHTTPServer(server_address, CalificadorHandler)
+    print(f"ScrollGrade v2 iniciado en http://localhost:{port}")
     httpd.serve_forever()
+
 
 if __name__ == '__main__':
     run_server()

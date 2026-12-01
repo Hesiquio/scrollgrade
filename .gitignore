@@ -1,6 +1,7 @@
 # Base de datos y datos locales de estudiantes
 calificaciones.db
 calificaciones.db-journal
+*.db.bak*
 
 # Almacenamiento temporal de entregas extraídas y renders
 storage/

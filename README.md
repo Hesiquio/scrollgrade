@@ -1,28 +1,30 @@
 # ScrollGrade
 
-**ScrollGrade** es una herramienta local de revisión y calificación de tareas diseñada para docentes. Transforma las entregas comprimidas en `.zip` (como las generadas por Moodle, Classroom o Teams) en un **feed vertical de scroll continuo**, eliminando la fatiga de tener que abrir, visualizar y cerrar decenas de archivos PDF de forma manual.
+**ScrollGrade** es una aplicación web local de revisión y calificación ágil diseñada para docentes. Transforma entregas masivas en `.zip` (Moodle, Classroom, Teams o carpetas de PDFs) en un **feed vertical de scroll continuo** con calificación al pie de cada documento, persistencia en SQLite y exportación directa a Excel.
 
 ---
 
-## Características Principales
+## Novedades en v2.0
 
-- **Feed de Revisión Continua**: Renderizado de alta resolución de todas las páginas de los PDFs en un solo flujo vertical.
-- **Evaluación al Pie del Documento**: La caja de calificación y el campo de observaciones aparecen exactamente al terminar de leer el documento de cada alumno.
-- **Atajos y Chips Rápidos**: Asignación de notas en un solo clic (100, 95, 90, 85, 80, 70, NP) o mediante teclado con avance automático.
-- **Mapeo Inteligente de Nombres**: Cruza automáticamente los nombres de las carpetas de Moodle con la lista oficial de estudiantes usando concordancia difusa de tokens.
-- **Persistencia en SQLite**: Almacenamiento local de docentes, materias, grupos, unidades, tareas y calificaciones.
-- **Suma de Unidad y Copiado Directo**: Vista de resumen con la suma acumulada de calificaciones y botón para copiar la columna lista para pegar en Excel (formato ISO / listas institucionales).
+- **Multi-Tarea con Puntaje Particular**: Crea múltiples tareas dentro de una unidad, cada una con su propio puntaje máximo (ej. 10, 20, 30, 40 o 100 pts). Los chips rápidos y validaciones se adaptan automáticamente al valor de la tarea.
+- **Carga de ZIP desde el Navegador**: Sube o arrastra el `.zip` de entregas directamente al crear o editar una tarea (o crea tareas sin PDF para exámenes presenciales / exposiciones).
+- **Multi-Unidad, Multi-Materia y Multi-Grupo**:
+  - Los **Grupos** y sus listas de alumnos están desacoplados de las **Materias** mediante la tabla `cursos`.
+  - Puedes asignar **otra materia al mismo grupo** (ej. `ISMA-3`) reutilizando automáticamente a todos sus estudiantes sin duplicarlos.
+  - Importación de listas de alumnos desde **Excel (`.xlsx`)**, **texto pegado (Excel/CSV)** o captura individual.
+- **Multi-Docente / Usuarios**: Registra otros docentes con espacio aislado de cursos y calificaciones, cambio rápido de sesión y contraseña opcional (hash PBKDF2-SHA256 + cookies de sesión).
+- **Resumen Multi-Tarea y Suma de Unidad**: Tabla responsiva con columnas dinámicas por tarea, suma automática por alumno, copiado de la columna `TOTAL UNIDAD` para Excel y copiado de tabla completa en TSV.
 
 ---
 
 ## Requisitos del Sistema
 
 - **Python 3.10+**
-- **Poppler Utils** (herramienta del sistema `pdftoppm`):
-  - Ubuntu/Debian: `sudo apt install poppler-utils`
+- **Poppler Utils** (`pdftoppm`):
+  - Ubuntu / Debian: `sudo apt install poppler-utils`
   - Arch Linux: `sudo pacman -S poppler`
   - Fedora: `sudo dnf install poppler-utils`
-- Paquetes de Python:
+- Dependencias de Python:
   ```bash
   pip install -r requirements.txt
   ```
@@ -33,41 +35,37 @@
 
 ```text
 scrollgrade/
-├── db.py               # Esquema y conexión a SQLite (calificaciones.db)
-├── ingest.py           # Ingesta de ZIPs, extracción y renderizado de páginas
-├── server.py           # Servidor HTTP local y API REST
+├── db.py               # Esquema SQLite v2, migración segura v1->v2 y hashing de contraseñas
+├── ingest.py           # Motor de ingesta de listas Excel/texto y renderizado de ZIP/PDF
+├── server.py           # Servidor HTTP multihilo y API REST completa
 ├── static/
-│   └── index.html      # Interfaz de usuario (Single Page App)
+│   └── index.html      # Interfaz SPA (Feed continuo, Resumen de Unidad y Panel de Gestión)
 ├── requirements.txt    # Dependencias de Python
 └── README.md           # Documentación
 ```
 
 ---
 
-## Guía de Uso
+## Uso Rápido
 
-### 1. Ingesta de Alumnos y Tareas
-Ejecuta el script de ingesta apuntando a tu lista de Excel y al archivo ZIP con las entregas:
-
+### 1. Iniciar el servidor local
 ```bash
-python ingest.py --zip "/ruta/a/entregas.zip" --excel "/ruta/a/lista.xlsx" --materia "Métodos Numéricos" --grupo "ISMA-3" --unidad 1 --tarea "Problemario 1"
+python3 server.py
 ```
+Abre tu navegador en `http://localhost:8085`.
 
-### 2. Iniciar el Servidor de Calificación
-Levanta el servidor local:
+### 2. Operación desde la interfaz web
+- **Agregar otra tarea con puntaje propio**: Botón **`+ Tarea`** en la barra superior → asigna título, puntaje máximo y arrastra el `.zip` de entregas.
+- **Agregar otra unidad temática**: Botón **`+ Unidad`** en la barra superior.
+- **Agregar otra materia, otro grupo o asignar otra materia al mismo grupo**: Pestaña **`⚙️ Gestionar`** → *Materias*, *Grupos y Alumnos* y *Mis Cursos*.
+- **Agregar o cambiar de docente**: Botón del docente en la esquina superior izquierda o pestaña **`⚙️ Gestionar → Docentes / Usuarios`**.
 
+### 3. Uso opcional por línea de comandos (CLI)
 ```bash
-python server.py
+python3 ingest.py --excel "lista.xlsx" --zip "entregas.zip" \
+  --materia "Métodos Numéricos" --grupo "ISMA-3" \
+  --unidad 1 --tarea "Problemario 1" --puntos 30
 ```
-
-Abre tu navegador en:
-`http://localhost:8085`
-
-### 3. Copiado a Excel
-Al terminar de revisar:
-1. Pasa a la pestaña **Resumen y Suma de Unidad**.
-2. Presiona el botón **Copiar Columna para Excel**.
-3. Pega directamente en tu formato de calificaciones.
 
 ---
 
