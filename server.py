@@ -846,6 +846,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
         descripcion = (body.get('descripcion') or '').strip()
         puntos_maximos = body.get('puntos_maximos')
         recalcular_notas = body.get('recalcular_notas', True)
+        new_unidad_id = body.get('unidad_id')
 
         if not titulo:
             self.send_json({'error': 'El título de la tarea es obligatorio'}, status=400)
@@ -858,7 +859,12 @@ class CalificadorHandler(BaseHTTPRequestHandler):
 
         conn = get_connection()
         cur = conn.cursor()
-        cur.execute("SELECT puntos_maximos FROM tareas WHERE id = ?", (tarea_id,))
+        cur.execute("""
+            SELECT t.puntos_maximos, t.unidad_id, u.curso_id
+            FROM tareas t
+            JOIN unidades u ON t.unidad_id = u.id
+            WHERE t.id = ?
+        """, (tarea_id,))
         row = cur.fetchone()
         if not row:
             conn.close()
@@ -866,10 +872,27 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             return
 
         old_puntos = float(row['puntos_maximos'] or 100.0)
+        final_unidad_id = int(row['unidad_id'])
+        moved_unit = False
+
+        if new_unidad_id is not None and int(new_unidad_id) != final_unidad_id:
+            target_uid = int(new_unidad_id)
+            cur.execute("SELECT id, curso_id FROM unidades WHERE id = ?", (target_uid,))
+            target_u = cur.fetchone()
+            if not target_u:
+                conn.close()
+                self.send_json({'error': 'Unidad destino no encontrada'}, status=404)
+                return
+            if target_u['curso_id'] != row['curso_id']:
+                conn.close()
+                self.send_json({'error': 'Solo puedes mover una tarea a otra unidad del mismo curso'}, status=400)
+                return
+            final_unidad_id = target_uid
+            moved_unit = True
 
         cur.execute(
-            "UPDATE tareas SET titulo = ?, descripcion = ?, ponderacion = ?, puntos_maximos = ? WHERE id = ?",
-            (titulo, descripcion, puntos_val, puntos_val, tarea_id)
+            "UPDATE tareas SET unidad_id = ?, titulo = ?, descripcion = ?, ponderacion = ?, puntos_maximos = ? WHERE id = ?",
+            (final_unidad_id, titulo, descripcion, puntos_val, puntos_val, tarea_id)
         )
 
         recalculadas = 0
@@ -885,6 +908,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
         conn.close()
         self.send_json({
             'success': True,
+            'unidad_id': final_unidad_id,
+            'moved_unit': moved_unit,
             'old_puntos': old_puntos,
             'new_puntos': puntos_val,
             'recalculadas': recalculadas

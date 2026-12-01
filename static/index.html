@@ -2154,7 +2154,7 @@
         document.getElementById('dlg-tarea-title').textContent = 'Editar Tarea / Subir ZIP';
         document.getElementById('dlg-tarea-id').value = t.id;
         selUni.value = t.unidad_id;
-        selUni.disabled = true;
+        selUni.disabled = false;
         document.getElementById('dlg-tarea-titulo').value = t.titulo;
         document.getElementById('dlg-tarea-puntos').value = t.puntos_maximos;
         document.getElementById('dlg-tarea-desc').value = t.descripcion || '';
@@ -2195,6 +2195,7 @@
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
+              unidad_id: unidadId,
               titulo,
               puntos_maximos: puntos,
               descripcion,
@@ -2203,9 +2204,12 @@
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || 'Error al actualizar tarea');
+          const notes = [];
+          if (data.moved_unit) notes.push('movida de unidad');
           if (data.recalculadas > 0) {
-            recalcNote = ` (${data.recalculadas} notas recalculadas de /${formatScore(data.old_puntos)} a /${formatScore(data.new_puntos)})`;
+            notes.push(`${data.recalculadas} notas recalculadas de /${formatScore(data.old_puntos)} a /${formatScore(data.new_puntos)}`);
           }
+          if (notes.length) recalcNote = ` (${notes.join(' • ')})`;
         } else {
           const res = await fetch('/api/tareas', {
             method: 'POST',
