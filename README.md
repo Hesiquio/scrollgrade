@@ -4,7 +4,18 @@
 
 ---
 
+## Novedades en v2.1
+
+- **Módulo de Asistencia con Puntaje Automático (`📅 Asistencia`)**:
+  - **Importación directa desde Excel (`.xlsx`)**: Detecta automáticamente el formato oficial ITSE (fechas/meses y símbolos `·` / `/`) así como listas genéricas.
+  - **Pase de lista por excepción**: Al crear una sesión, todos los alumnos inician presentes (`·`); solo haces clic en las excepciones para ciclar entre `·` (Presente), `/` (Falta), `R` (Retardo = 0.5) y `J` (Justificada = 1).
+  - **Captura relámpago**: Escribe los números de lista que faltaron (ej. `4, 6, 7`) y marca toda la sesión en un `Enter`.
+  - **Cálculo flexible**: Configura el valor de la asistencia por unidad (ej. `0`, `10`, `15`, `20` pts) en modo **Proporcional (Regla de 3)** o **Umbral 80%**, con alerta visual `⚠️ <80%` y suma automática en **`📊 Resumen Unidad`**.
+
 ## Novedades en v2.0
+
+- **Doble Barra de Calificación (Inicio y Pie)** y **Recálculo por Regla de 3** al modificar el puntaje máximo de una tarea ya calificada.
+- **Mover Tareas entre Unidades** desde el editor conservando entregas y calificaciones.
 
 - **Multi-Tarea con Puntaje Particular**: Crea múltiples tareas dentro de una unidad, cada una con su propio puntaje máximo (ej. 10, 20, 30, 40 o 100 pts). Los chips rápidos y validaciones se adaptan automáticamente al valor de la tarea.
 - **Carga de ZIP desde el Navegador**: Sube o arrastra el `.zip` de entregas directamente al crear o editar una tarea (o crea tareas sin PDF para exámenes presenciales / exposiciones).

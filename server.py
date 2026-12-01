@@ -17,6 +17,9 @@ from ingest import (
     importar_alumnos_excel_a_grupo,
     importar_alumnos_texto_a_grupo,
     procesar_zip_en_tarea,
+    importar_asistencia_excel_a_unidad,
+    calcular_puntaje_asistencia,
+    ASISTENCIA_PESO,
 )
 
 PORT = int(os.environ.get('SCROLLGRADE_PORT', '8085'))
@@ -123,6 +126,10 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 unidad_id = int(query.get('unidad_id', [0])[0])
                 self.handle_api_resumen_unidad(unidad_id)
                 return
+            elif path == '/api/asistencias':
+                unidad_id = int(query.get('unidad_id', [0])[0])
+                self.handle_api_asistencias(unidad_id)
+                return
 
             m_grp_est = re.match(r'^/api/grupos/(\d+)/estudiantes$', path)
             if m_grp_est:
@@ -188,6 +195,11 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 self.handle_import_excel(int(m_import_xlsx.group(1)))
                 return
 
+            m_import_asist = re.match(r'^/api/unidades/(\d+)/importar_asistencia_excel$', path)
+            if m_import_asist:
+                self.handle_import_asistencia_excel(int(m_import_asist.group(1)))
+                return
+
             # Rutas JSON
             try:
                 body = self._read_json_body()
@@ -213,13 +225,21 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 self.handle_create_unidad(body)
             elif path == '/api/tareas':
                 self.handle_create_tarea(body)
+            elif path == '/api/asistencias/marcar':
+                self.handle_marcar_asistencia(body)
             else:
                 m_grp_est = re.match(r'^/api/grupos/(\d+)/estudiantes$', path)
                 m_grp_txt = re.match(r'^/api/grupos/(\d+)/importar_texto$', path)
+                m_uni_ses = re.match(r'^/api/unidades/(\d+)/sesiones$', path)
+                m_ses_fal = re.match(r'^/api/sesiones/(\d+)/faltas_rapidas$', path)
                 if m_grp_est:
                     self.handle_add_estudiante(int(m_grp_est.group(1)), body)
                 elif m_grp_txt:
                     self.handle_import_texto(int(m_grp_txt.group(1)), body)
+                elif m_uni_ses:
+                    self.handle_create_sesion(int(m_uni_ses.group(1)), body)
+                elif m_ses_fal:
+                    self.handle_faltas_rapidas(int(m_ses_fal.group(1)), body)
                 else:
                     self.send_json({'error': 'Ruta no encontrada'}, status=404)
         except sqlite3.IntegrityError as e:
@@ -243,6 +263,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             m_doc = re.match(r'^/api/docentes/(\d+)$', path)
             m_mat = re.match(r'^/api/materias/(\d+)$', path)
             m_grp = re.match(r'^/api/grupos/(\d+)$', path)
+            m_uni_cfg = re.match(r'^/api/unidades/(\d+)/asistencia_config$', path)
             m_uni = re.match(r'^/api/unidades/(\d+)$', path)
             m_tar = re.match(r'^/api/tareas/(\d+)$', path)
 
@@ -252,6 +273,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 self.handle_update_materia(int(m_mat.group(1)), body)
             elif m_grp:
                 self.handle_update_grupo(int(m_grp.group(1)), body)
+            elif m_uni_cfg:
+                self.handle_update_asistencia_config(int(m_uni_cfg.group(1)), body)
             elif m_uni:
                 self.handle_update_unidad(int(m_uni.group(1)), body)
             elif m_tar:
@@ -275,6 +298,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             m_cur = re.match(r'^/api/cursos/(\d+)$', path)
             m_uni = re.match(r'^/api/unidades/(\d+)$', path)
             m_tar = re.match(r'^/api/tareas/(\d+)$', path)
+            m_ses = re.match(r'^/api/sesiones/(\d+)$', path)
 
             if m_doc:
                 self.handle_delete_docente(int(m_doc.group(1)))
@@ -290,6 +314,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 self.handle_delete_unidad(int(m_uni.group(1)))
             elif m_tar:
                 self.handle_delete_tarea(int(m_tar.group(1)))
+            elif m_ses:
+                self.handle_delete_sesion(int(m_ses.group(1)))
             else:
                 self.send_json({'error': 'Ruta no encontrada'}, status=404)
         except Exception as e:
@@ -345,7 +371,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 SELECT
                     u.*,
                     (SELECT COUNT(*) FROM tareas t WHERE t.unidad_id = u.id) as total_tareas,
-                    (SELECT COALESCE(SUM(t.puntos_maximos), 0) FROM tareas t WHERE t.unidad_id = u.id) as total_puntos
+                    (SELECT COUNT(*) FROM sesiones_asistencia sa WHERE sa.unidad_id = u.id) as total_sesiones,
+                    (SELECT COALESCE(SUM(t.puntos_maximos), 0) FROM tareas t WHERE t.unidad_id = u.id) + COALESCE(u.asistencia_puntos, 0) as total_puntos
                 FROM unidades u
                 WHERE u.curso_id IN ({placeholders})
                 ORDER BY u.curso_id ASC, u.numero ASC
@@ -1106,7 +1133,18 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             (unidad_id,)
         )
         tareas = [dict(t) for t in cur.fetchall()]
-        total_puntos_posibles = round(sum((t['puntos_maximos'] or 0) for t in tareas), 2)
+
+        asist_puntos = float(unidad['asistencia_puntos'] or 0.0)
+        asist_regla = unidad['asistencia_regla'] or 'proporcional'
+
+        cur.execute(
+            "SELECT id, etiqueta, fecha, orden FROM sesiones_asistencia WHERE unidad_id = ? ORDER BY orden ASC, id ASC",
+            (unidad_id,)
+        )
+        sesiones = [dict(s) for s in cur.fetchall()]
+        total_sesiones = len(sesiones)
+
+        total_puntos_posibles = round(sum((t['puntos_maximos'] or 0) for t in tareas) + asist_puntos, 2)
 
         cur.execute("""
             SELECT e.id as estudiante_id, ge.numero_lista, e.matricula, e.nombre_completo
@@ -1129,6 +1167,19 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             """, t_ids)
             for row in cur.fetchall():
                 entregas_map[(row['tarea_id'], row['estudiante_id'])] = dict(row)
+
+        # Obtener todas las asistencias de las sesiones de esta unidad en un solo query
+        asist_map = {}
+        if sesiones:
+            s_ids = [s['id'] for s in sesiones]
+            placeholders = ','.join('?' for _ in s_ids)
+            cur.execute(f"""
+                SELECT sesion_id, estudiante_id, estado
+                FROM asistencias
+                WHERE sesion_id IN ({placeholders})
+            """, s_ids)
+            for row in cur.fetchall():
+                asist_map[(row['sesion_id'], row['estudiante_id'])] = row['estado']
 
         resumen_alumnos = []
         for al in alumnos:
@@ -1154,12 +1205,19 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 if obs:
                     obs_list.append(f"{t['titulo']}: {obs}" if len(tareas) > 1 else obs)
 
+            # Calcular asistencia y sumarla a la unidad si corresponde
+            estados_al = [asist_map.get((s['id'], al['estudiante_id']), 'P') for s in sesiones]
+            asist_stats = calcular_puntaje_asistencia(estados_al, total_sesiones, asist_puntos, asist_regla)
+            if asist_puntos > 0 and total_sesiones > 0:
+                suma_unidad += asist_stats['puntos']
+
             resumen_alumnos.append({
                 'estudiante_id': al['estudiante_id'],
                 'numero_lista': al['numero_lista'],
                 'matricula': al['matricula'],
                 'nombre_completo': al['nombre_completo'],
                 'notas': notas,
+                'asistencia': asist_stats,
                 'suma_unidad': round(suma_unidad, 2),
                 'observaciones_resumen': ' | '.join(obs_list),
                 'completo': todas_calificadas
@@ -1169,9 +1227,247 @@ class CalificadorHandler(BaseHTTPRequestHandler):
         self.send_json({
             'unidad': dict(unidad),
             'tareas': tareas,
+            'asistencia_config': {
+                'puntos_maximos': asist_puntos,
+                'regla': asist_regla,
+                'total_sesiones': total_sesiones
+            },
             'total_puntos_posibles': total_puntos_posibles,
             'alumnos': resumen_alumnos
         })
+
+    # ------------------------------------------------------------------
+    # MÓDULO DE ASISTENCIAS (IMPORTACIÓN EXCEL, PASE RÁPIDO Y PUNTAJE)
+    # ------------------------------------------------------------------
+    def handle_api_asistencias(self, unidad_id):
+        conn = get_connection()
+        cur = conn.cursor()
+
+        cur.execute("""
+            SELECT
+                u.*,
+                c.grupo_id,
+                g.codigo as grupo_codigo,
+                m.nombre as materia_nombre
+            FROM unidades u
+            JOIN cursos c ON u.curso_id = c.id
+            JOIN grupos g ON c.grupo_id = g.id
+            JOIN materias m ON c.materia_id = m.id
+            WHERE u.id = ?
+        """, (unidad_id,))
+        unidad = cur.fetchone()
+        if not unidad:
+            conn.close()
+            self.send_json({'error': 'Unidad no encontrada'}, status=404)
+            return
+
+        asist_puntos = float(unidad['asistencia_puntos'] or 0.0)
+        asist_regla = unidad['asistencia_regla'] or 'proporcional'
+
+        cur.execute(
+            "SELECT id, etiqueta, fecha, orden FROM sesiones_asistencia WHERE unidad_id = ? ORDER BY orden ASC, id ASC",
+            (unidad_id,)
+        )
+        sesiones = [dict(s) for s in cur.fetchall()]
+        total_sesiones = len(sesiones)
+
+        cur.execute("""
+            SELECT e.id as estudiante_id, ge.numero_lista, e.matricula, e.nombre_completo
+            FROM grupo_estudiantes ge
+            JOIN estudiantes e ON ge.estudiante_id = e.id
+            WHERE ge.grupo_id = ?
+            ORDER BY ge.numero_lista ASC, e.nombre_completo ASC
+        """, (unidad['grupo_id'],))
+        alumnos = [dict(a) for a in cur.fetchall()]
+
+        asist_map = {}
+        if sesiones:
+            s_ids = [s['id'] for s in sesiones]
+            placeholders = ','.join('?' for _ in s_ids)
+            cur.execute(f"""
+                SELECT sesion_id, estudiante_id, estado
+                FROM asistencias
+                WHERE sesion_id IN ({placeholders})
+            """, s_ids)
+            for row in cur.fetchall():
+                asist_map[(row['sesion_id'], row['estudiante_id'])] = row['estado']
+
+        alumnos_out = []
+        for al in alumnos:
+            marcas = {}
+            estados = []
+            for s in sesiones:
+                st = asist_map.get((s['id'], al['estudiante_id']), 'P')
+                marcas[str(s['id'])] = st
+                estados.append(st)
+            stats = calcular_puntaje_asistencia(estados, total_sesiones, asist_puntos, asist_regla)
+            alumnos_out.append({
+                'estudiante_id': al['estudiante_id'],
+                'numero_lista': al['numero_lista'],
+                'matricula': al['matricula'],
+                'nombre_completo': al['nombre_completo'],
+                'marcas': marcas,
+                'stats': stats,
+            })
+
+        conn.close()
+        self.send_json({
+            'unidad': {
+                'id': unidad['id'],
+                'numero': unidad['numero'],
+                'nombre': unidad['nombre'],
+                'materia_nombre': unidad['materia_nombre'],
+                'grupo_codigo': unidad['grupo_codigo'],
+                'asistencia_puntos': asist_puntos,
+                'asistencia_regla': asist_regla,
+            },
+            'sesiones': sesiones,
+            'alumnos': alumnos_out,
+        })
+
+    def handle_update_asistencia_config(self, unidad_id, body):
+        puntos = float(body.get('asistencia_puntos', 0.0))
+        regla = body.get('asistencia_regla', 'proporcional')
+        if puntos < 0:
+            self.send_json({'error': 'El puntaje de asistencia no puede ser negativo'}, status=400)
+            return
+        if regla not in ('proporcional', 'umbral_80'):
+            regla = 'proporcional'
+
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute(
+            "UPDATE unidades SET asistencia_puntos = ?, asistencia_regla = ? WHERE id = ?",
+            (puntos, regla, unidad_id)
+        )
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True, 'asistencia_puntos': puntos, 'asistencia_regla': regla})
+
+    def handle_create_sesion(self, unidad_id, body):
+        etiqueta = (body.get('etiqueta') or '').strip()
+        fecha = (body.get('fecha') or '').strip()
+
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT u.id, c.grupo_id FROM unidades u
+            JOIN cursos c ON u.curso_id = c.id
+            WHERE u.id = ?
+        """, (unidad_id,))
+        u_row = cur.fetchone()
+        if not u_row:
+            conn.close()
+            self.send_json({'error': 'Unidad no encontrada'}, status=404)
+            return
+
+        cur.execute("SELECT COALESCE(MAX(orden), 0) + 1 as nxt FROM sesiones_asistencia WHERE unidad_id = ?", (unidad_id,))
+        orden = cur.fetchone()['nxt']
+        if not etiqueta:
+            etiqueta = f"Sesión {orden}"
+
+        cur.execute(
+            "INSERT INTO sesiones_asistencia (unidad_id, etiqueta, fecha, orden) VALUES (?, ?, ?, ?)",
+            (unidad_id, etiqueta, fecha, orden)
+        )
+        sesion_id = cur.lastrowid
+
+        # Por excepción: marcar a todos presentes ('P') por defecto
+        cur.execute("SELECT estudiante_id FROM grupo_estudiantes WHERE grupo_id = ?", (u_row['grupo_id'],))
+        for r in cur.fetchall():
+            cur.execute(
+                "INSERT OR IGNORE INTO asistencias (sesion_id, estudiante_id, estado) VALUES (?, ?, 'P')",
+                (sesion_id, r['estudiante_id'])
+            )
+
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True, 'sesion': {'id': sesion_id, 'etiqueta': etiqueta, 'fecha': fecha, 'orden': orden}}, status=201)
+
+    def handle_delete_sesion(self, sesion_id):
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("DELETE FROM sesiones_asistencia WHERE id = ?", (sesion_id,))
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True})
+
+    def handle_marcar_asistencia(self, body):
+        sesion_id = body.get('sesion_id')
+        estudiante_id = body.get('estudiante_id')
+        estado = (body.get('estado') or 'P').upper()
+        if sesion_id is None or estudiante_id is None or estado not in ASISTENCIA_PESO:
+            self.send_json({'error': 'Datos de asistencia inválidos'}, status=400)
+            return
+
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("""
+            INSERT INTO asistencias (sesion_id, estudiante_id, estado)
+            VALUES (?, ?, ?)
+            ON CONFLICT(sesion_id, estudiante_id) DO UPDATE SET estado = excluded.estado
+        """, (int(sesion_id), int(estudiante_id), estado))
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True, 'sesion_id': int(sesion_id), 'estudiante_id': int(estudiante_id), 'estado': estado})
+
+    def handle_faltas_rapidas(self, sesion_id, body):
+        """
+        Marca presentes ('P') a todos los alumnos del grupo en esa sesión,
+        y marca con estado_falta (por defecto 'F') a los números de lista indicados.
+        """
+        numeros_raw = body.get('numeros', [])
+        estado_falta = (body.get('estado_falta') or 'F').upper()
+        if estado_falta not in ASISTENCIA_PESO:
+            estado_falta = 'F'
+
+        if isinstance(numeros_raw, str):
+            nums_set = {int(n) for n in re.findall(r'\d+', numeros_raw)}
+        else:
+            nums_set = {int(n) for n in numeros_raw if str(n).isdigit()}
+
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT sa.id, c.grupo_id
+            FROM sesiones_asistencia sa
+            JOIN unidades u ON sa.unidad_id = u.id
+            JOIN cursos c ON u.curso_id = c.id
+            WHERE sa.id = ?
+        """, (sesion_id,))
+        row = cur.fetchone()
+        if not row:
+            conn.close()
+            self.send_json({'error': 'Sesión no encontrada'}, status=404)
+            return
+
+        cur.execute("SELECT estudiante_id, numero_lista FROM grupo_estudiantes WHERE grupo_id = ?", (row['grupo_id'],))
+        marcados = 0
+        for al in cur.fetchall():
+            st = estado_falta if (al['numero_lista'] in nums_set) else 'P'
+            if st == estado_falta:
+                marcados += 1
+            cur.execute("""
+                INSERT INTO asistencias (sesion_id, estudiante_id, estado)
+                VALUES (?, ?, ?)
+                ON CONFLICT(sesion_id, estudiante_id) DO UPDATE SET estado = excluded.estado
+            """, (sesion_id, al['estudiante_id'], st))
+
+        conn.commit()
+        conn.close()
+        self.send_json({'success': True, 'sesion_id': sesion_id, 'marcados': marcados})
+
+    def handle_import_asistencia_excel(self, unidad_id):
+        data = self._read_binary_body()
+        with tempfile.NamedTemporaryFile(suffix='.xlsx', delete=False) as tmp:
+            tmp.write(data)
+            tmp_path = tmp.name
+        try:
+            report = importar_asistencia_excel_a_unidad(tmp_path, unidad_id, reemplazar=True)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        self.send_json({'success': True, **report})
 
 
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):

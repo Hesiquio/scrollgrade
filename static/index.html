@@ -948,6 +948,81 @@
     #toast.error { border-color: var(--danger); color: #fca5a5; }
 
     .helper-text { font-size: 0.76rem; color: var(--text-muted); line-height: 1.4; }
+
+    /* VISTA DE ASISTENCIA */
+    .attendance-view {
+      display: none;
+      flex: 1;
+      height: 100%;
+      overflow-y: auto;
+      padding: 24px 32px 60px;
+      background: var(--bg-main);
+    }
+
+    .att-config-bar {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      background: #0b1120;
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+    }
+
+    .att-quick-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      background: rgba(56, 189, 248, 0.06);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: 9px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+    }
+
+    .att-cell-btn {
+      width: 38px;
+      height: 30px;
+      border-radius: 6px;
+      border: 1px solid var(--border-color);
+      font-family: var(--font-mono);
+      font-size: 0.92rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.1s, filter 0.15s;
+    }
+    .att-cell-btn:hover { transform: scale(1.06); filter: brightness(1.15); }
+    .att-P { background: rgba(34, 197, 94, 0.16); color: #4ade80; border-color: rgba(34, 197, 94, 0.45); }
+    .att-F { background: rgba(239, 68, 68, 0.2); color: #f87171; border-color: rgba(239, 68, 68, 0.55); }
+    .att-R { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border-color: rgba(245, 158, 11, 0.55); }
+    .att-J { background: rgba(56, 189, 248, 0.2); color: #38bdf8; border-color: rgba(56, 189, 248, 0.55); }
+
+    .att-alert-80 {
+      display: inline-block;
+      margin-left: 5px;
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--danger-bg);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.5);
+    }
+
+    .del-session-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-dim);
+      cursor: pointer;
+      font-size: 0.72rem;
+      margin-left: 4px;
+      padding: 0 3px;
+    }
+    .del-session-btn:hover { color: #f87171; }
   </style>
 </head>
 <body>
@@ -956,7 +1031,7 @@
   <header class="topbar">
     <div class="topbar-row">
       <div class="brand-section">
-        <span class="badge-tag">ScrollGrade v2</span>
+        <span class="badge-tag">ScrollGrade v2.1</span>
         <button type="button" class="docente-switcher-btn" onclick="openSwitchDocenteDialog()" title="Cambiar de docente o editar perfil">
           <span>👨‍🏫 <span id="docente-name">Cargando...</span></span>
           <span class="role-pill" id="docente-rol-badge">Admin</span>
@@ -967,6 +1042,9 @@
       <nav class="nav-tabs" aria-label="Vistas principales">
         <button type="button" class="nav-tab-btn active" id="tab-btn-feed" onclick="switchView('feed')">
           📜 Feed de Revisión
+        </button>
+        <button type="button" class="nav-tab-btn" id="tab-btn-attendance" onclick="switchView('attendance')">
+          📅 Asistencia
         </button>
         <button type="button" class="nav-tab-btn" id="tab-btn-summary" onclick="switchView('summary')">
           📊 Resumen Unidad
@@ -1034,6 +1112,84 @@
     <main class="feed-container" id="feed-container">
       <div class="feed-wrapper" id="feed-wrapper"></div>
     </main>
+
+    <!-- VISTA 1B: ASISTENCIA DE LA UNIDAD -->
+    <section class="attendance-view" id="attendance-view">
+      <div class="panel-card">
+        <div class="summary-header">
+          <div>
+            <h2 id="att-title" style="font-size:1.15rem; color:#fff; margin-bottom:4px;">Control y Puntaje de Asistencia</h2>
+            <p id="att-subtitle" style="color:var(--text-muted); font-size:0.82rem;">Importa tu lista Excel (.xlsx) o pasa lista por excepción (todos presentes por defecto).</p>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <label class="btn btn-success" style="cursor:pointer;">
+              📂 Importar Asistencia desde Excel (.xlsx)
+              <input type="file" id="att-excel-input" accept=".xlsx" style="display:none;" onchange="importarAsistenciaExcel(this)">
+            </label>
+            <button type="button" class="btn btn-primary" onclick="crearSesionAsistencia()">
+              ➕ Nueva Sesión
+            </button>
+          </div>
+        </div>
+
+        <!-- CONFIGURACIÓN DE PUNTAJE DE ASISTENCIA -->
+        <div class="att-config-bar">
+          <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end;">
+            <div class="field" style="margin:0; min-width:165px;">
+              <label for="att-puntos-inp">Valor en la Unidad (pts)</label>
+              <input type="number" id="att-puntos-inp" min="0" max="100" step="any" value="0" onchange="guardarConfigAsistencia()">
+            </div>
+            <div>
+              <span style="display:block; font-size:0.74rem; color:var(--text-muted); margin-bottom:6px; font-weight:600;">Valor rápido</span>
+              <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                <button type="button" class="btn-mini" onclick="setAttPuntos(0)">0 (solo control)</button>
+                <button type="button" class="btn-mini" onclick="setAttPuntos(5)">5</button>
+                <button type="button" class="btn-mini" onclick="setAttPuntos(10)">10</button>
+                <button type="button" class="btn-mini" onclick="setAttPuntos(15)">15</button>
+                <button type="button" class="btn-mini" onclick="setAttPuntos(20)">20</button>
+              </div>
+            </div>
+            <div class="field" style="margin:0; min-width:230px;">
+              <label for="att-regla-sel">Regla de cálculo</label>
+              <select id="att-regla-sel" onchange="guardarConfigAsistencia()">
+                <option value="proporcional">Proporcional (Regla de 3)</option>
+                <option value="umbral_80">Umbral 80% (menos de 80% = 0 pts)</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="font-size:0.76rem; color:var(--text-muted); display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <span>Clic en celda para cambiar:</span>
+            <span class="pill" style="color:#4ade80;">· Presente (1)</span>
+            <span class="pill" style="color:#f87171;">/ Falta (0)</span>
+            <span class="pill" style="color:#fbbf24;">R Retardo (0.5)</span>
+            <span class="pill" style="color:#38bdf8;">J Justificada (1)</span>
+          </div>
+        </div>
+
+        <!-- CAPTURA RELÁMPAGO DE FALTAS -->
+        <div class="att-quick-bar" id="att-quick-bar" style="display:none;">
+          <span style="font-size:0.8rem; font-weight:700; color:var(--primary);">⚡ Captura relámpago:</span>
+          <select id="att-quick-sesion" class="ctx-select" aria-label="Sesión para captura relámpago"></select>
+          <input type="text" id="att-quick-nums" placeholder="Números de lista que faltaron (ej: 4, 6, 7)" style="flex:1; min-width:210px; background:var(--bg-input); border:1px solid var(--border-color); padding:6px 10px; border-radius:6px; color:#fff; font-size:0.82rem;" onkeydown="if(event.key==='Enter') aplicarFaltasRapidas()">
+          <button type="button" class="btn btn-primary btn-sm" onclick="aplicarFaltasRapidas()">Aplicar faltas (resto ·)</button>
+        </div>
+
+        <!-- MATRIZ DE ASISTENCIAS -->
+        <div id="att-empty-box" class="empty-state" style="display:none; margin:20px auto;">
+          <h2>Esta unidad aún no tiene sesiones de asistencia</h2>
+          <p>Sube tu archivo <strong>Excel de asistencia (.xlsx)</strong> para importar fechas y marcas automáticamente, o crea una sesión manual donde todos inician presentes.</p>
+        </div>
+
+        <div id="att-table-container" tabindex="0" role="region" aria-labelledby="att-table-caption" class="table-wrapper" style="display:none;">
+          <table class="summary-table">
+            <caption id="att-table-caption">Matriz de asistencias y puntaje calculado por unidad</caption>
+            <thead id="att-table-head"></thead>
+            <tbody id="att-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
 
     <!-- VISTA 2: RESUMEN Y SUMA DE UNIDAD -->
     <section class="summary-view" id="summary-view">
@@ -1497,6 +1653,9 @@
         renderEmptyFeed();
       }
 
+      if (document.getElementById('attendance-view').style.display === 'block' && currentUnidadId) {
+        await loadAttendance();
+      }
       if (document.getElementById('summary-view').style.display === 'block' && currentUnidadId) {
         await loadSummary();
       }
@@ -1938,20 +2097,247 @@
     }
 
     // =========================================================================
-    // VISTAS Y RESUMEN MULTI-TAREA
+    // VISTAS, ASISTENCIA Y RESUMEN MULTI-TAREA
     // =========================================================================
+    let currentAttendanceData = null;
+
     async function switchView(viewName) {
       document.getElementById('feed-sidebar').style.display = viewName === 'feed' ? 'flex' : 'none';
       document.getElementById('feed-container').style.display = viewName === 'feed' ? 'block' : 'none';
+      document.getElementById('attendance-view').style.display = viewName === 'attendance' ? 'block' : 'none';
       document.getElementById('summary-view').style.display = viewName === 'summary' ? 'block' : 'none';
       document.getElementById('manage-view').style.display = viewName === 'manage' ? 'block' : 'none';
 
       document.getElementById('tab-btn-feed').classList.toggle('active', viewName === 'feed');
+      document.getElementById('tab-btn-attendance').classList.toggle('active', viewName === 'attendance');
       document.getElementById('tab-btn-summary').classList.toggle('active', viewName === 'summary');
       document.getElementById('tab-btn-manage').classList.toggle('active', viewName === 'manage');
 
+      if (viewName === 'attendance') await loadAttendance();
       if (viewName === 'summary') await loadSummary();
       if (viewName === 'manage') renderManageViews();
+    }
+
+    const ATT_SYMBOL = { P: '·', F: '/', R: 'R', J: 'J' };
+    const ATT_NEXT = { P: 'F', F: 'R', R: 'J', J: 'P' };
+
+    async function loadAttendance() {
+      if (!currentUnidadId) {
+        document.getElementById('att-title').textContent = 'Sin unidad seleccionada';
+        document.getElementById('att-empty-box').style.display = 'block';
+        document.getElementById('att-table-container').style.display = 'none';
+        document.getElementById('att-quick-bar').style.display = 'none';
+        return;
+      }
+
+      const res = await fetch(`/api/asistencias?unidad_id=${currentUnidadId}`);
+      const data = await res.json();
+      if (data.error) return;
+      currentAttendanceData = data;
+
+      const u = data.unidad;
+      document.getElementById('att-title').textContent = `Asistencia — ${u.materia_nombre} (${u.grupo_codigo}) • ${u.nombre || 'Unidad ' + u.numero}`;
+      document.getElementById('att-subtitle').textContent =
+        `${data.sesiones.length} sesión(es) registradas • Valor actual: ${formatScore(u.asistencia_puntos)} pts (${u.asistencia_regla === 'umbral_80' ? 'Umbral 80%' : 'Regla de 3 proporcional'})`;
+
+      document.getElementById('att-puntos-inp').value = u.asistencia_puntos;
+      document.getElementById('att-regla-sel').value = u.asistencia_regla || 'proporcional';
+
+      if (!data.sesiones.length) {
+        document.getElementById('att-empty-box').style.display = 'block';
+        document.getElementById('att-table-container').style.display = 'none';
+        document.getElementById('att-quick-bar').style.display = 'none';
+        return;
+      }
+
+      document.getElementById('att-empty-box').style.display = 'none';
+      document.getElementById('att-table-container').style.display = 'block';
+      document.getElementById('att-quick-bar').style.display = 'flex';
+
+      const selQuick = document.getElementById('att-quick-sesion');
+      selQuick.innerHTML = data.sesiones.map(s => `<option value="${s.id}">${escapeHtml(s.etiqueta)}</option>`).join('');
+      selQuick.value = data.sesiones[data.sesiones.length - 1].id;
+
+      const thead = document.getElementById('att-table-head');
+      const tbody = document.getElementById('att-table-body');
+
+      let headHtml = `<tr>
+        <th style="width:45px;">No.</th>
+        <th style="width:105px;">Matrícula</th>
+        <th>Nombre del Alumno</th>`;
+      data.sesiones.forEach(s => {
+        headHtml += `<th style="text-align:center;">
+          ${escapeHtml(s.etiqueta)}
+          <button type="button" class="del-session-btn" onclick="eliminarSesionAsistencia(${s.id}, '${escapeHtml(s.etiqueta)}')" title="Eliminar sesión">✕</button>
+        </th>`;
+      });
+      headHtml += `
+        <th style="text-align:center;">% Asist.</th>
+        <th style="text-align:center; color:var(--success);">Puntaje<br><span style="font-size:0.68rem;">(/${formatScore(u.asistencia_puntos)})</span></th>
+      </tr>`;
+      thead.innerHTML = headHtml;
+
+      tbody.innerHTML = '';
+      data.alumnos.forEach(al => {
+        const tr = document.createElement('tr');
+        let cells = `
+          <td style="font-family:var(--font-mono); color:var(--text-dim);">${String(al.numero_lista || 0).padStart(2, '0')}</td>
+          <td style="font-family:var(--font-mono); font-weight:600;">${escapeHtml(al.matricula)}</td>
+          <th scope="row">${escapeHtml(al.nombre_completo)}</th>
+        `;
+
+        data.sesiones.forEach(s => {
+          const st = al.marcas[String(s.id)] || 'P';
+          cells += `<td style="text-align:center; padding:6px 8px;">
+            <button type="button" class="att-cell-btn att-${st}"
+                    id="att-btn-${s.id}-${al.estudiante_id}"
+                    onclick="toggleAsistenciaCelda(${s.id}, ${al.estudiante_id})">${ATT_SYMBOL[st] || '·'}</button>
+          </td>`;
+        });
+
+        const stObj = al.stats;
+        const alertHtml = stObj.alerta_80 ? `<span class="att-alert-80">⚠️ &lt;80%</span>` : '';
+        cells += `
+          <td style="text-align:center; font-family:var(--font-mono);" id="att-pct-${al.estudiante_id}">
+            ${stObj.porcentaje}% <span style="color:var(--text-dim); font-size:0.72rem;">(${formatScore(stObj.asistencias)}/${stObj.total_sesiones})</span>${alertHtml}
+          </td>
+          <td class="col-total" id="att-pts-${al.estudiante_id}">${formatScore(stObj.puntos)}</td>
+        `;
+        tr.innerHTML = cells;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function setAttPuntos(val) {
+      document.getElementById('att-puntos-inp').value = val;
+      guardarConfigAsistencia();
+    }
+
+    async function guardarConfigAsistencia() {
+      if (!currentUnidadId) return;
+      const puntos = parseFloat(document.getElementById('att-puntos-inp').value);
+      const regla = document.getElementById('att-regla-sel').value;
+      if (Number.isNaN(puntos) || puntos < 0) return;
+
+      const res = await fetch(`/api/unidades/${currentUnidadId}/asistencia_config`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ asistencia_puntos: puntos, asistencia_regla: regla })
+      });
+      if (res.ok) {
+        showToast(`✓ Asistencia configurada a ${formatScore(puntos)} pts`, 'success');
+        await refreshAll({ cursoId: currentCursoId, unidadId: currentUnidadId, tareaId: currentTareaId });
+      }
+    }
+
+    async function crearSesionAsistencia() {
+      if (!currentUnidadId) return;
+      const hoy = new Date();
+      const meses = ['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV','DIC'];
+      const sugerida = `${hoy.getDate()} ${meses[hoy.getMonth()]}`;
+      const etiqueta = prompt('Etiqueta o fecha de la sesión (todos inician presentes "·"):', sugerida);
+      if (etiqueta === null) return;
+
+      const res = await fetch(`/api/unidades/${currentUnidadId}/sesiones`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ etiqueta: etiqueta.trim() || sugerida })
+      });
+      if (res.ok) {
+        showToast(`✓ Sesión "${etiqueta.trim() || sugerida}" creada (todos presentes)`, 'success');
+        await loadAttendance();
+      }
+    }
+
+    async function eliminarSesionAsistencia(sesionId, etiqueta) {
+      if (!confirm(`¿Eliminar la sesión "${etiqueta}" y sus marcas?`)) return;
+      const res = await fetch(`/api/sesiones/${sesionId}`, { method: 'DELETE' });
+      if (res.ok) {
+        showToast('Sesión eliminada', 'success');
+        await loadAttendance();
+      }
+    }
+
+    async function toggleAsistenciaCelda(sesionId, estId) {
+      if (!currentAttendanceData) return;
+      const al = currentAttendanceData.alumnos.find(a => a.estudiante_id === estId);
+      if (!al) return;
+
+      const curSt = al.marcas[String(sesionId)] || 'P';
+      const nextSt = ATT_NEXT[curSt] || 'P';
+
+      const res = await fetch('/api/asistencias/marcar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sesion_id: sesionId, estudiante_id: estId, estado: nextSt })
+      });
+      if (!res.ok) return;
+
+      al.marcas[String(sesionId)] = nextSt;
+      const btn = document.getElementById(`att-btn-${sesionId}-${estId}`);
+      if (btn) {
+        btn.className = `att-cell-btn att-${nextSt}`;
+        btn.textContent = ATT_SYMBOL[nextSt];
+      }
+
+      // Recalcular en vivo el porcentaje y puntaje del alumno
+      const peso = { P: 1.0, J: 1.0, R: 0.5, F: 0.0 };
+      const totalSes = currentAttendanceData.sesiones.length;
+      let equiv = 0;
+      currentAttendanceData.sesiones.forEach(s => { equiv += (peso[al.marcas[String(s.id)] || 'P'] ?? 1); });
+      const pct = totalSes ? Math.round((equiv / totalSes) * 1000) / 10 : 100;
+      const alerta = pct < 80;
+      const maxPts = Number(currentAttendanceData.unidad.asistencia_puntos) || 0;
+      const regla = currentAttendanceData.unidad.asistencia_regla || 'proporcional';
+      const pts = (maxPts > 0 && totalSes > 0)
+        ? ((regla === 'umbral_80' && alerta) ? 0 : Math.round((equiv / totalSes) * maxPts * 100) / 100)
+        : 0;
+
+      const pctEl = document.getElementById(`att-pct-${estId}`);
+      if (pctEl) {
+        pctEl.innerHTML = `${pct}% <span style="color:var(--text-dim); font-size:0.72rem;">(${formatScore(equiv)}/${totalSes})</span>${alerta ? '<span class="att-alert-80">⚠️ &lt;80%</span>' : ''}`;
+      }
+      const ptsEl = document.getElementById(`att-pts-${estId}`);
+      if (ptsEl) ptsEl.textContent = formatScore(pts);
+    }
+
+    async function aplicarFaltasRapidas() {
+      const sesionId = parseInt(document.getElementById('att-quick-sesion').value, 10);
+      const nums = document.getElementById('att-quick-nums').value.trim();
+      if (!sesionId) return;
+
+      const res = await fetch(`/api/sesiones/${sesionId}/faltas_rapidas`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ numeros: nums, estado_falta: 'F' })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        document.getElementById('att-quick-nums').value = '';
+        showToast(`✓ ${data.marcados} falta(s) aplicadas; el resto quedó presente (·)`, 'success');
+        await loadAttendance();
+      }
+    }
+
+    async function importarAsistenciaExcel(input) {
+      const file = input.files[0];
+      if (!file || !currentUnidadId) return;
+      input.value = '';
+
+      const res = await fetch(`/api/unidades/${currentUnidadId}/importar_asistencia_excel`, {
+        method: 'POST',
+        headers: { 'X-Filename': encodeURIComponent(file.name) },
+        body: file
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'Error importando asistencias desde Excel', 'error');
+        return;
+      }
+
+      showToast(`✓ ${data.sesiones_importadas} sesiones (${data.etiquetas.join(', ')}) importadas para ${data.alumnos_actualizados} alumnos.`, 'success');
+      await refreshAll({ cursoId: currentCursoId, unidadId: currentUnidadId, tareaId: currentTareaId });
+      await loadAttendance();
     }
 
     function openManageCursos() {
@@ -1973,9 +2359,12 @@
       currentSummaryData = data;
 
       const u = data.unidad;
+      const aCfg = data.asistencia_config || { puntos_maximos: 0, total_sesiones: 0, regla: 'proporcional' };
+      const showAsist = aCfg.total_sesiones > 0 || aCfg.puntos_maximos > 0;
+
       document.getElementById('summary-title').textContent = `${u.materia_nombre} (${u.grupo_codigo}) — ${u.nombre || 'Unidad ' + u.numero}`;
       document.getElementById('summary-subtitle').textContent =
-        `${data.tareas.length} tarea(s) en la unidad • Suma máxima de tareas: ${formatScore(data.total_puntos_posibles)} pts`;
+        `${data.tareas.length} tarea(s)${showAsist ? ` + Asistencia (${formatScore(aCfg.puntos_maximos)} pts, ${aCfg.total_sesiones} sesiones)` : ''} • Suma máxima: ${formatScore(data.total_puntos_posibles)} pts`;
 
       const thead = document.getElementById('summary-table-head');
       const tbody = document.getElementById('summary-table-body');
@@ -1991,6 +2380,13 @@
           <span style="font-size:0.68rem; color:var(--primary);">(Máx ${formatScore(t.puntos_maximos)})</span>
         </th>`;
       });
+
+      if (showAsist) {
+        headRow += `<th style="text-align:center;">
+          <span class="task-col-link" onclick="switchView('attendance')" title="Abrir control de asistencia">Asistencia</span><br>
+          <span style="font-size:0.68rem; color:var(--primary);">(Máx ${formatScore(aCfg.puntos_maximos)} • ${aCfg.total_sesiones} ses.)</span>
+        </th>`;
+      }
 
       headRow += `
         <th style="text-align:center; color:var(--success);">TOTAL UNIDAD<br><span style="font-size:0.68rem;">(/${formatScore(data.total_puntos_posibles)})</span></th>
@@ -2012,6 +2408,15 @@
           const val = nota && nota.calificacion !== null ? formatScore(nota.calificacion) : '<span style="color:var(--text-dim);">—</span>';
           cells += `<td style="font-family:var(--font-mono); text-align:center;">${val}</td>`;
         });
+
+        if (showAsist) {
+          const ast = al.asistencia || { puntos: 0, porcentaje: 100, asistencias: 0, total_sesiones: 0, alerta_80: false };
+          const alertBadge = ast.alerta_80 ? `<span class="att-alert-80">&lt;80%</span>` : '';
+          cells += `<td style="font-family:var(--font-mono); text-align:center;">
+            ${aCfg.puntos_maximos > 0 ? `<strong>${formatScore(ast.puntos)}</strong> ` : ''}
+            <span style="color:var(--text-dim); font-size:0.74rem;">(${ast.porcentaje}%)</span>${alertBadge}
+          </td>`;
+        }
 
         cells += `
           <td class="col-total">${formatScore(al.suma_unidad)}</td>
@@ -2043,14 +2448,22 @@
         showToast('No hay datos para copiar', 'error');
         return;
       }
-      const headers = ['No.', 'Matrícula', 'Nombre', ...currentSummaryData.tareas.map(t => `${t.titulo} (${formatScore(t.puntos_maximos)})`), 'TOTAL UNIDAD', 'Observaciones'];
+      const aCfg = currentSummaryData.asistencia_config || { puntos_maximos: 0, total_sesiones: 0 };
+      const showAsist = aCfg.total_sesiones > 0 || aCfg.puntos_maximos > 0;
+      const headers = [
+        'No.', 'Matrícula', 'Nombre',
+        ...currentSummaryData.tareas.map(t => `${t.titulo} (${formatScore(t.puntos_maximos)})`),
+        ...(showAsist ? [`Asistencia (${formatScore(aCfg.puntos_maximos)})`] : []),
+        'TOTAL UNIDAD', 'Observaciones'
+      ];
       const lines = [headers.join('\t')];
       currentSummaryData.alumnos.forEach(al => {
         const scores = currentSummaryData.tareas.map(t => {
           const n = al.notas[String(t.id)];
           return n && n.calificacion !== null ? formatScore(n.calificacion) : '';
         });
-        lines.push([al.numero_lista || '', al.matricula, al.nombre_completo, ...scores, formatScore(al.suma_unidad), al.observaciones_resumen || ''].join('\t'));
+        const asistCol = showAsist ? [formatScore((al.asistencia || {}).puntos || 0)] : [];
+        lines.push([al.numero_lista || '', al.matricula, al.nombre_completo, ...scores, ...asistCol, formatScore(al.suma_unidad), al.observaciones_resumen || ''].join('\t'));
       });
       copyText(lines.join('\n'), '✓ Tabla completa copiada (formato Excel/Sheets).');
     }

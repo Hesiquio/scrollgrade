@@ -108,7 +108,25 @@ def _create_fresh_schema(cur):
         curso_id INTEGER NOT NULL REFERENCES cursos(id) ON DELETE CASCADE,
         numero INTEGER NOT NULL,
         nombre TEXT,
+        asistencia_puntos REAL DEFAULT 0.0,
+        asistencia_regla TEXT DEFAULT 'proporcional', -- 'proporcional', 'umbral_80'
         UNIQUE(curso_id, numero)
+    );
+
+    CREATE TABLE IF NOT EXISTS sesiones_asistencia (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        unidad_id INTEGER NOT NULL REFERENCES unidades(id) ON DELETE CASCADE,
+        etiqueta TEXT NOT NULL,
+        fecha TEXT DEFAULT '',
+        orden INTEGER DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS asistencias (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sesion_id INTEGER NOT NULL REFERENCES sesiones_asistencia(id) ON DELETE CASCADE,
+        estudiante_id INTEGER NOT NULL REFERENCES estudiantes(id) ON DELETE CASCADE,
+        estado TEXT NOT NULL DEFAULT 'P', -- 'P' (· Presente), 'F' (/ Falta), 'R' (Retardo), 'J' (Justificada)
+        UNIQUE(sesion_id, estudiante_id)
     );
 
     CREATE TABLE IF NOT EXISTS tareas (
@@ -311,6 +329,13 @@ def init_db():
     conn = get_connection()
     cur = conn.cursor()
     _create_fresh_schema(cur)
+
+    # Migración incremental v2.1: columnas de asistencia en unidades
+    uni_cols = _get_columns(cur, 'unidades')
+    if 'asistencia_puntos' not in uni_cols:
+        cur.execute("ALTER TABLE unidades ADD COLUMN asistencia_puntos REAL DEFAULT 0.0")
+    if 'asistencia_regla' not in uni_cols:
+        cur.execute("ALTER TABLE unidades ADD COLUMN asistencia_regla TEXT DEFAULT 'proporcional'")
 
     # Asegurar que exista al menos un docente administrador
     cur.execute("SELECT COUNT(*) as count FROM docentes")

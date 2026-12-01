@@ -387,6 +387,298 @@ def procesar_zip_en_tarea(zip_path, tarea_id):
     }
 
 
+ASISTENCIA_PESO = {
+    'P': 1.0,  # Presente (·)
+    'J': 1.0,  # Justificada (J)
+    'R': 0.5,  # Retardo (R)
+    'F': 0.0,  # Falta (/)
+}
+
+
+def normalizar_estado_asistencia(val):
+    if val is None:
+        return None
+    s = str(val).strip()
+    if not s:
+        return None
+    su = s.upper()
+    if s in ('·', '.', '•', '∙', '●', '✓', '✔', '1') or su in ('P', 'PRESENTE', 'SI', 'SÍ', 'ASISTIO', 'ASISTIÓ'):
+        return 'P'
+    if s in ('/', '\\', '0', '✗', '✘', '-') or su in ('F', 'FALTA', 'X', 'NO', 'AUSENTE', 'N'):
+        return 'F'
+    if su in ('R', 'RET', 'RETARDO'):
+        return 'R'
+    if su in ('J', 'JUST', 'JUSTIFICADA', 'JUSTIFICADO'):
+        return 'J'
+    return None
+
+
+def calcular_puntaje_asistencia(estados, total_sesiones, puntos_maximos, regla='proporcional'):
+    """
+    Calcula estadísticas y puntaje de asistencia para un estudiante.
+    estados: lista de códigos ('P', 'F', 'R', 'J') para las sesiones de la unidad.
+    """
+    if total_sesiones <= 0:
+        return {
+            'asistencias': 0.0,
+            'faltas': 0,
+            'retardos': 0,
+            'justificadas': 0,
+            'total_sesiones': 0,
+            'porcentaje': 100.0,
+            'alerta_80': False,
+            'puntos': 0.0,
+        }
+
+    equiv = 0.0
+    faltas = 0
+    retardos = 0
+    justificadas = 0
+
+    for st in estados:
+        code = st if st in ASISTENCIA_PESO else 'P'
+        equiv += ASISTENCIA_PESO[code]
+        if code == 'F':
+            faltas += 1
+        elif code == 'R':
+            retardos += 1
+        elif code == 'J':
+            justificadas += 1
+
+    porcentaje = round((equiv / total_sesiones) * 100.0, 1)
+    alerta_80 = porcentaje < 80.0
+
+    puntos = 0.0
+    max_pts = float(puntos_maximos or 0.0)
+    if max_pts > 0:
+        if regla == 'umbral_80' and alerta_80:
+            puntos = 0.0
+        else:
+            puntos = round((equiv / total_sesiones) * max_pts, 2)
+
+    return {
+        'asistencias': round(equiv, 1),
+        'faltas': faltas,
+        'retardos': retardos,
+        'justificadas': justificadas,
+        'total_sesiones': total_sesiones,
+        'porcentaje': porcentaje,
+        'alerta_80': alerta_80,
+        'puntos': puntos,
+    }
+
+
+def parsear_excel_asistencia(excel_path):
+    """
+    Extrae las sesiones (etiquetas de fecha) y asistencias por alumno de un archivo Excel (.xlsx).
+    Soporta automáticamente:
+      - Formato oficial ITSE (fila 11 encabezados, fila 12 meses, fila 13 días, cols D..K hasta TOTAL)
+      - Hojas genéricas con columnas Matrícula/Nombre seguidas de columnas de fechas/sesiones.
+    Retorna: { 'sesiones': [str], 'registros': [ { 'matricula', 'nombre', 'estados': [code] } ] }
+    """
+    wb = openpyxl.load_workbook(excel_path, data_only=True)
+    ws = wb.active
+
+    # 1. Localizar fila de encabezados (Matrícula y Nombre)
+    header_row = None
+    col_mat = 2
+    col_nom = 3
+    for r in range(1, min(25, ws.max_row + 1)):
+        row_texts = [str(ws.cell(r, c).value or '').strip().upper() for c in range(1, min(15, ws.max_column + 1))]
+        mat_idx = None
+        nom_idx = None
+        for idx, txt in enumerate(row_texts, 1):
+            if any(k in txt for k in ('MATRÍCULA', 'MATRICULA', 'NO. CONTROL', 'CONTROL', 'NOCONTROL')):
+                mat_idx = idx
+            elif any(k in txt for k in ('NOMBRE', 'ALUMN', 'ESTUDIANTE')):
+                nom_idx = idx
+        if mat_idx and nom_idx:
+            header_row = r
+            col_mat = mat_idx
+            col_nom = nom_idx
+            break
+
+    if not header_row:
+        raise ValueError('No se encontraron las columnas de Matrícula y Nombre en el archivo Excel.')
+
+    # 2. Detectar columnas de sesiones (ITSE: filas header_row+1=Meses, header_row+2=Días; o genérico en header_row)
+    start_col = max(col_mat, col_nom) + 1
+    session_cols = []  # lista de (col_idx, etiqueta)
+
+    # Revisar si hay patrón ITSE (header_row + 2 contiene días numéricos 1..31)
+    r_mes = header_row + 1
+    r_dia = header_row + 2
+    itse_days = []
+    if r_dia <= ws.max_row:
+        current_month = ''
+        for c in range(start_col, min(ws.max_column + 1, start_col + 25)):
+            h_txt = str(ws.cell(header_row, c).value or '').strip().upper()
+            m_val = ws.cell(r_mes, c).value
+            d_val = ws.cell(r_dia, c).value
+
+            m_str = str(m_val or '').strip().upper()
+            if any(stop in m_str for stop in ('TOTAL', 'CALIF', 'PROMEDIO')) or any(stop in h_txt for stop in ('TOTAL', 'CALIF', 'PROMEDIO')):
+                break
+            if m_str:
+                current_month = m_str[:3]
+
+            if d_val is not None:
+                d_str = str(d_val).strip()
+                if d_str.replace('.0', '').isdigit():
+                    day_num = int(float(d_str))
+                    if 1 <= day_num <= 31:
+                        label = f"{day_num} {current_month}".strip() if current_month else f"Día {day_num}"
+                        itse_days.append((c, label))
+
+    if itse_days:
+        session_cols = itse_days
+        data_start_row = r_dia + 1
+    else:
+        # Formato genérico: encabezados en header_row
+        for c in range(start_col, min(ws.max_column + 1, start_col + 35)):
+            h_val = ws.cell(header_row, c).value
+            if h_val is None:
+                continue
+            h_str = str(h_val).strip()
+            h_up = h_str.upper()
+            if any(stop in h_up for stop in ('TOTAL', 'CALIF', 'PROMEDIO', 'OBSERV', 'PORCENT', '%')):
+                break
+            if h_str:
+                # Si es datetime de openpyxl, formatear bonito
+                if hasattr(h_val, 'strftime'):
+                    h_str = h_val.strftime('%d/%m')
+                session_cols.append((c, h_str))
+        data_start_row = header_row + 1
+
+    if not session_cols:
+        raise ValueError('No se detectaron columnas de fechas/sesiones de asistencia en el archivo Excel.')
+
+    # 3. Leer filas de estudiantes y sus marcas de asistencia
+    registros = []
+    for r in range(data_start_row, ws.max_row + 1):
+        mat = ws.cell(r, col_mat).value
+        nom = ws.cell(r, col_nom).value
+        if not mat and not nom:
+            continue
+
+        mat_str = str(int(mat)) if isinstance(mat, float) and mat.is_integer() else str(mat or '').strip()
+        nom_str = ' '.join(str(nom or '').strip().split())
+
+        upper_nom = nom_str.upper()
+        upper_mat = mat_str.upper()
+        if any(k in upper_nom for k in ('TOTAL', 'DOCENTE', 'FIRMA', 'NOMBRE DEL')) or any(k in upper_mat for k in ('TOTAL', 'DOCENTE')):
+            continue
+        if len(nom_str) < 3 and not mat_str:
+            continue
+
+        estados = []
+        any_mark = False
+        for c, _ in session_cols:
+            code = normalizar_estado_asistencia(ws.cell(r, c).value)
+            if code:
+                any_mark = True
+            estados.append(code or 'P')
+
+        if any_mark or (mat_str and nom_str):
+            registros.append({
+                'matricula': mat_str,
+                'nombre': nom_str,
+                'estados': estados,
+            })
+
+    return {
+        'sesiones': [lbl for _, lbl in session_cols],
+        'registros': registros,
+    }
+
+
+def importar_asistencia_excel_a_unidad(excel_path, unidad_id, reemplazar=True):
+    """
+    Importa las sesiones y marcas de asistencia de un archivo Excel (.xlsx) hacia una unidad temática.
+    Empareja alumnos por matrícula o coincidencia difusa de nombre dentro del grupo de esa unidad.
+    """
+    parsed = parsear_excel_asistencia(excel_path)
+    sesiones_labels = parsed['sesiones']
+    registros = parsed['registros']
+
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute("""
+        SELECT u.id, c.grupo_id
+        FROM unidades u
+        JOIN cursos c ON u.curso_id = c.id
+        WHERE u.id = ?
+    """, (unidad_id,))
+    u_row = cur.fetchone()
+    if not u_row:
+        conn.close()
+        raise ValueError(f"Unidad ID {unidad_id} no encontrada")
+
+    grupo_id = u_row['grupo_id']
+
+    cur.execute("""
+        SELECT e.id, e.matricula, e.nombre_completo, ge.numero_lista
+        FROM grupo_estudiantes ge
+        JOIN estudiantes e ON ge.estudiante_id = e.id
+        WHERE ge.grupo_id = ?
+        ORDER BY ge.numero_lista ASC, e.nombre_completo ASC
+    """, (grupo_id,))
+    alumnos = [dict(r) for r in cur.fetchall()]
+    by_matricula = {str(a['matricula']).strip(): a for a in alumnos}
+
+    if reemplazar:
+        cur.execute("DELETE FROM sesiones_asistencia WHERE unidad_id = ?", (unidad_id,))
+        base_orden = 0
+    else:
+        cur.execute("SELECT COALESCE(MAX(orden), 0) as mx FROM sesiones_asistencia WHERE unidad_id = ?", (unidad_id,))
+        base_orden = cur.fetchone()['mx']
+
+    sesion_ids = []
+    for idx, lbl in enumerate(sesiones_labels, 1):
+        cur.execute(
+            "INSERT INTO sesiones_asistencia (unidad_id, etiqueta, fecha, orden) VALUES (?, ?, '', ?)",
+            (unidad_id, lbl, base_orden + idx)
+        )
+        sesion_ids.append(cur.lastrowid)
+
+    alumnos_actualizados = 0
+    registros_guardados = 0
+    no_encontrados = []
+
+    for reg in registros:
+        al = by_matricula.get(reg['matricula'])
+        if not al and reg['nombre']:
+            al, _ = _match_student(reg['nombre'], alumnos)
+
+        if not al:
+            no_encontrados.append(f"{reg['matricula']} {reg['nombre']}".strip())
+            continue
+
+        alumnos_actualizados += 1
+        for sid, estado in zip(sesion_ids, reg['estados']):
+            cur.execute("""
+                INSERT INTO asistencias (sesion_id, estudiante_id, estado)
+                VALUES (?, ?, ?)
+                ON CONFLICT(sesion_id, estudiante_id) DO UPDATE SET estado = excluded.estado
+            """, (sid, al['id'], estado))
+            registros_guardados += 1
+
+    # Para cualquier alumno del grupo que no vino en el Excel, inicializar como Presente ('P') o dejar vacío -> mejor 'F'? No, dejar sin marcar no distorsiona, o 'P'? Dejamos sin filas explícitas y UI mostrará '—' si no existe, pero mejor no inventar.
+
+    conn.commit()
+    conn.close()
+
+    return {
+        'unidad_id': unidad_id,
+        'sesiones_importadas': len(sesion_ids),
+        'etiquetas': sesiones_labels,
+        'alumnos_actualizados': alumnos_actualizados,
+        'registros_guardados': registros_guardados,
+        'no_encontrados': no_encontrados,
+    }
+
+
 def cli_importar_y_procesar(excel_path=None, zip_path=None, materia='Métodos Numéricos', materia_codigo='',
                             grupo='ISMA-3', periodo='Agosto 2026 - Enero 2027', unidad_num=1,
                             titulo_tarea='Nueva Tarea', puntos_maximos=100.0, docente_id=1):
