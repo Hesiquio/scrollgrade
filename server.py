@@ -8,10 +8,11 @@ import mimetypes
 import sqlite3
 from decimal import Decimal, ROUND_HALF_UP
 from http.cookies import SimpleCookie
-from urllib.parse import urlparse, parse_qs, unquote
+from urllib.parse import urlparse, parse_qs, unquote, quote
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 from db import get_connection, init_db, hash_password, verify_password, BASE_DIR
+from exportador import generar_excel_unidad, convertir_xlsx_a_pdf
 from ingest import (
     STORAGE_DIR,
     RENDERS_DIR,
@@ -241,6 +242,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 m_grp_txt = re.match(r'^/api/grupos/(\d+)/importar_texto$', path)
                 m_uni_ses = re.match(r'^/api/unidades/(\d+)/sesiones$', path)
                 m_uni_moo = re.match(r'^/api/unidades/(\d+)/importar_moodle$', path)
+                m_uni_exp = re.match(r'^/api/unidades/(\d+)/exportar_excel$', path)
                 m_ses_fal = re.match(r'^/api/sesiones/(\d+)/faltas_rapidas$', path)
                 if m_grp_est:
                     self.handle_add_estudiante(int(m_grp_est.group(1)), body)
@@ -250,6 +252,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                     self.handle_create_sesion(int(m_uni_ses.group(1)), body)
                 elif m_uni_moo:
                     self.handle_importar_moodle(int(m_uni_moo.group(1)), body)
+                elif m_uni_exp:
+                    self.handle_exportar_excel(int(m_uni_exp.group(1)), body)
                 elif m_ses_fal:
                     self.handle_faltas_rapidas(int(m_ses_fal.group(1)), body)
                 else:
@@ -1555,6 +1559,55 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             registros=registros,
         )
         self.send_json({'success': True, **report}, status=201)
+
+    # ------------------------------------------------------------------
+    # EXPORTACIÓN OFICIAL ISO (PLANTILLA BASE EXCEL / PDF)
+    # ------------------------------------------------------------------
+    def handle_exportar_excel(self, unidad_id, body):
+        fecha_inicio = body.get('fecha_inicio')
+        fecha_fin = body.get('fecha_fin')
+        fecha_entrega = body.get('fecha_entrega')
+        sd_como_cero = bool(body.get('sd_como_cero', False))
+        limitar_100 = bool(body.get('limitar_100', True))
+        formato = (body.get('formato') or 'xlsx').lower()
+
+        res = generar_excel_unidad(
+            unidad_id=unidad_id,
+            fecha_inicio=fecha_inicio,
+            fecha_fin=fecha_fin,
+            fecha_entrega=fecha_entrega,
+            sd_como_cero=sd_como_cero,
+            limitar_100=limitar_100,
+        )
+        xlsx_path = res['output_path']
+        pdf_dir = None
+
+        try:
+            if formato == 'pdf':
+                pdf_path, pdf_dir = convertir_xlsx_a_pdf(xlsx_path)
+                out_filename = os.path.splitext(res['filename'])[0] + '.pdf'
+                mime_type = 'application/pdf'
+                with open(pdf_path, 'rb') as f:
+                    file_bytes = f.read()
+            else:
+                out_filename = res['filename']
+                mime_type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                with open(xlsx_path, 'rb') as f:
+                    file_bytes = f.read()
+
+            self.send_response(200)
+            self.send_header('Content-Type', mime_type)
+            self.send_header('Content-Length', str(len(file_bytes)))
+            self.send_header('Content-Disposition', f'attachment; filename="{out_filename}"')
+            self.send_header('X-Export-Filename', quote(out_filename))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(file_bytes)
+        finally:
+            if os.path.exists(xlsx_path):
+                os.remove(xlsx_path)
+            if pdf_dir and os.path.isdir(pdf_dir):
+                shutil.rmtree(pdf_dir, ignore_errors=True)
 
 
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):

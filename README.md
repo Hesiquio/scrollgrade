@@ -4,6 +4,15 @@
 
 ---
 
+## Novedades en v2.3
+
+- **Motor de Generación Oficial ISO (`⬇️ Generar Lista Oficial (ISO)`)**:
+  - Genera hojas de cálculo **`.xlsx`** (y **`.pdf`** listo para imprimir vía LibreOffice) 100% fieles a la plantilla oficial ITSE (`ITSE-SGI-A-AC-PO-003-08 Rev. 1`).
+  - **Cero desplazamientos**: conserva intactos encabezados ISO (filas 1–5), logos, pie de página, anchos/altos, fórmula `=SUM(L14:L53)`, formato condicional (`< 70` en rojo), notas ISO y bloque de firma en 1 sola página.
+  - Combina dinámicamente encabezados de meses y días en `D12:K13` (hasta 8 sesiones), llena `·`/`/`/`R`/`J`, redondea `TOTAL` sin decimales (`ROUND_HALF_UP`) y guarda las fechas de cada unidad en SQLite.
+  - Incluye opción para asignar `0` en la columna `TOTAL` a alumnos **Sin Derecho (`SD < 80%`)**.
+- **Indicador `SD` (Sin Derecho)** visible en la barra lateral y encabezado del Feed al calificar tareas cuando el alumno tiene `< 80%` de asistencia en la unidad.
+
 ## Novedades en v2.2
 
 - **Importador de Exámenes y Calificaciones de Moodle (`📥 + Examen Moodle`)**:

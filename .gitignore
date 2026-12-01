@@ -11,6 +11,7 @@ static/renders/
 *.zip
 *.pdf
 *.xlsx
+!templates/plantilla_itse.xlsx
 *.xls
 *.csv
 

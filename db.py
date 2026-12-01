@@ -110,6 +110,9 @@ def _create_fresh_schema(cur):
         nombre TEXT,
         asistencia_puntos REAL DEFAULT 0.0,
         asistencia_regla TEXT DEFAULT 'proporcional', -- 'proporcional', 'umbral_80'
+        fecha_inicio TEXT DEFAULT '',
+        fecha_fin TEXT DEFAULT '',
+        fecha_entrega TEXT DEFAULT '',
         UNIQUE(curso_id, numero)
     );
 
@@ -331,12 +334,18 @@ def init_db():
     cur = conn.cursor()
     _create_fresh_schema(cur)
 
-    # Migración incremental v2.1: columnas de asistencia en unidades
+    # Migración incremental v2.1 / v2.3: columnas de asistencia y fechas oficiales en unidades
     uni_cols = _get_columns(cur, 'unidades')
     if 'asistencia_puntos' not in uni_cols:
         cur.execute("ALTER TABLE unidades ADD COLUMN asistencia_puntos REAL DEFAULT 0.0")
     if 'asistencia_regla' not in uni_cols:
         cur.execute("ALTER TABLE unidades ADD COLUMN asistencia_regla TEXT DEFAULT 'proporcional'")
+    if 'fecha_inicio' not in uni_cols:
+        cur.execute("ALTER TABLE unidades ADD COLUMN fecha_inicio TEXT DEFAULT ''")
+    if 'fecha_fin' not in uni_cols:
+        cur.execute("ALTER TABLE unidades ADD COLUMN fecha_fin TEXT DEFAULT ''")
+    if 'fecha_entrega' not in uni_cols:
+        cur.execute("ALTER TABLE unidades ADD COLUMN fecha_entrega TEXT DEFAULT ''")
 
     # Migración incremental v2.2: columna tipo ('tarea' | 'examen') en tareas
     tarea_cols = _get_columns(cur, 'tareas')

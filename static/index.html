@@ -1051,7 +1051,7 @@
   <header class="topbar">
     <div class="topbar-row">
       <div class="brand-section">
-        <span class="badge-tag">ScrollGrade v2.2</span>
+        <span class="badge-tag">ScrollGrade v2.3</span>
         <button type="button" class="docente-switcher-btn" onclick="openSwitchDocenteDialog()" title="Cambiar de docente o editar perfil">
           <span>👨‍🏫 <span id="docente-name">Cargando...</span></span>
           <span class="role-pill" id="docente-rol-badge">Admin</span>
@@ -1221,6 +1221,9 @@
             <p id="summary-subtitle" style="color:var(--text-muted); font-size:0.82rem;"></p>
           </div>
           <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-accent" onclick="openExportIsoDialog()">
+              ⬇️ Generar Lista Oficial (ISO)
+            </button>
             <button type="button" class="btn btn-primary" onclick="openMoodleDialog()">
               📥 Importar Examen (Moodle)
             </button>
@@ -1455,6 +1458,54 @@
       </div>
     </section>
   </div>
+
+  <!-- MODAL NATIVO: GENERAR LISTA OFICIAL ISO (PLANTILLA BASE EXCEL / PDF) -->
+  <dialog id="dlg-export-iso" closedby="any" aria-labelledby="dlg-export-title" style="width:min(580px, 95vw);">
+    <div class="dialog-header">
+      <h1 id="dlg-export-title">⬇️ Generar Lista Oficial ISO (ITSE)</h1>
+      <button type="button" class="dialog-close-btn" onclick="closeDialog('dlg-export-iso')" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="dialog-body">
+      <div id="export-iso-summary" style="padding:10px 12px; border-radius:8px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.35); font-size:0.82rem; color:var(--text-main); margin-bottom:14px; line-height:1.5;"></div>
+      <div id="export-iso-warnings" style="display:none; padding:9px 12px; border-radius:8px; background:var(--warning-bg); border:1px solid rgba(245,158,11,0.45); font-size:0.8rem; color:#fcd34d; margin-bottom:14px;"></div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label for="exp-fecha-ini">Inicio de Unidad (celda C9)</label>
+          <input type="text" id="exp-fecha-ini" placeholder="Ej. 24-agosto-2026" autofocus>
+        </div>
+        <div class="field">
+          <label for="exp-fecha-fin">Fin de Unidad (celda C9)</label>
+          <input type="text" id="exp-fecha-fin" placeholder="Ej. 07-septiembre-2026">
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="exp-fecha-entrega">Fecha del Documento (celda F9)</label>
+        <input type="text" id="exp-fecha-entrega" placeholder="Ej. 07-sep-26">
+      </div>
+
+      <div class="recalc-box" style="display:block; margin-bottom:10px;">
+        <label style="margin-bottom:8px;">
+          <input type="checkbox" id="exp-sd-cero">
+          <span id="exp-sd-label">Asignar 0 en columna TOTAL a alumnos Sin Derecho (SD &lt; 80% asistencia)</span>
+        </label>
+        <label>
+          <input type="checkbox" id="exp-limitar-100" checked>
+          <span>Mantener rango oficial 0 a 100 sin decimales (Regla ISO fila 60)</span>
+        </label>
+      </div>
+
+      <p class="helper-text">
+        Conserva 100% intactos los encabezados ISO (filas 1–5), logos institucionales, pie de página (<code>ITSE-SGI-A-AC-PO-003-08 Rev.1</code>), fórmula <code>=SUM(L14:L53)</code> y bloque de firma.
+      </p>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-export-iso')">Cancelar</button>
+      <button type="button" class="btn btn-primary" id="btn-exp-pdf" onclick="descargarListaOficial('pdf')">📄 Descargar PDF</button>
+      <button type="button" class="btn btn-success" id="btn-exp-xlsx" onclick="descargarListaOficial('xlsx')">📥 Descargar Excel (.xlsx)</button>
+    </div>
+  </dialog>
 
   <!-- MODAL NATIVO: IMPORTAR EXAMEN / CALIFICACIONES DE MOODLE (.ods, .xlsx, .csv) -->
   <dialog id="dlg-moodle" closedby="any" aria-labelledby="dlg-moodle-title" style="width:min(660px, 95vw);">
@@ -2611,6 +2662,107 @@
         document.body.removeChild(ta);
         showToast(successMsg, 'success');
       });
+    }
+
+    // =========================================================================
+    // MODAL EXPORTACIÓN OFICIAL ISO (PLANTILLA BASE EXCEL / PDF)
+    // =========================================================================
+    function openExportIsoDialog() {
+      if (!currentUnidadId || !currentSummaryData) {
+        showToast('Selecciona una unidad con alumnos primero', 'error');
+        return;
+      }
+
+      const u = currentSummaryData.unidad;
+      const aCfg = currentSummaryData.asistencia_config || { total_sesiones: 0 };
+      const totalAl = currentSummaryData.alumnos.length;
+      const sdCount = aCfg.total_sesiones > 0
+        ? currentSummaryData.alumnos.filter(a => a.asistencia && a.asistencia.alerta_80).length
+        : 0;
+
+      document.getElementById('export-iso-summary').innerHTML = `
+        <strong>${escapeHtml(u.materia_nombre)}</strong> • Grupo <strong>${escapeHtml(u.grupo_codigo)}</strong> • Unidad <strong>${u.numero}</strong><br>
+        Docente: ${escapeHtml(appInfo.docente.nombre)} • ${totalAl} alumnos • ${aCfg.total_sesiones} sesión(es) de asistencia • Suma máx: ${formatScore(currentSummaryData.total_puntos_posibles)} pts
+      `;
+
+      const warns = [];
+      if (aCfg.total_sesiones > 8) {
+        warns.push(`La plantilla ISO admite máximo 8 sesiones de asistencia (columnas D–K). Se incluirán las primeras 8 de ${aCfg.total_sesiones}.`);
+      }
+      if (totalAl > 40) {
+        warns.push(`La plantilla ISO tiene 40 espacios (filas 14–53). Se exportarán los primeros 40 alumnos.`);
+      }
+      if (currentSummaryData.total_puntos_posibles !== 100 && currentSummaryData.total_puntos_posibles > 0) {
+        warns.push(`Aviso: la suma actual de actividades + asistencia es de ${formatScore(currentSummaryData.total_puntos_posibles)} pts (distinto de 100).`);
+      }
+      const warnBox = document.getElementById('export-iso-warnings');
+      if (warns.length) {
+        warnBox.innerHTML = warns.map(w => `⚠️ ${escapeHtml(w)}`).join('<br>');
+        warnBox.style.display = 'block';
+      } else {
+        warnBox.style.display = 'none';
+      }
+
+      document.getElementById('exp-fecha-ini').value = u.fecha_inicio || '';
+      document.getElementById('exp-fecha-fin').value = u.fecha_fin || '';
+      document.getElementById('exp-fecha-entrega').value = u.fecha_entrega || '';
+      document.getElementById('exp-sd-cero').checked = false;
+      document.getElementById('exp-sd-label').textContent =
+        sdCount > 0
+          ? `Asignar 0 en columna TOTAL a los ${sdCount} alumno(s) Sin Derecho (SD < 80% asistencia)`
+          : 'Asignar 0 en columna TOTAL a alumnos Sin Derecho (SD < 80% asistencia)';
+
+      openDialog('dlg-export-iso');
+    }
+
+    async function descargarListaOficial(formato) {
+      if (!currentUnidadId) return;
+      const btnXlsx = document.getElementById('btn-exp-xlsx');
+      const btnPdf = document.getElementById('btn-exp-pdf');
+      btnXlsx.disabled = true;
+      btnPdf.disabled = true;
+
+      try {
+        const res = await fetch(`/api/unidades/${currentUnidadId}/exportar_excel`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fecha_inicio: document.getElementById('exp-fecha-ini').value.trim(),
+            fecha_fin: document.getElementById('exp-fecha-fin').value.trim(),
+            fecha_entrega: document.getElementById('exp-fecha-entrega').value.trim(),
+            sd_como_cero: document.getElementById('exp-sd-cero').checked,
+            limitar_100: document.getElementById('exp-limitar-100').checked,
+            formato
+          })
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ error: 'Error al generar el archivo' }));
+          throw new Error(err.error || 'Error al generar el archivo');
+        }
+
+        const blob = await res.blob();
+        const hdrName = res.headers.get('X-Export-Filename');
+        const filename = hdrName ? decodeURIComponent(hdrName) : `Lista_Unidad_${currentUnidadId}.${formato}`;
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+
+        closeDialog('dlg-export-iso');
+        showToast(`✓ Archivo generado: ${filename}`, 'success');
+        await loadSummary();
+      } catch (e) {
+        showToast(e.message, 'error');
+      } finally {
+        btnXlsx.disabled = false;
+        btnPdf.disabled = false;
+      }
     }
 
     // =========================================================================
