@@ -4,6 +4,13 @@
 
 ---
 
+## Novedades en v2.5
+
+- **🎮 Modo Inmersivo "Flow Deck"** (fusión de 3 mecánicas integradas directamente sobre la revisión del PDF):
+  - **Mazo Físico 3D**: revisas un expediente a la vez con las capas físicas del resto apiladas detrás hasta vaciar la mesa (`0 expedientes`), filtrando automáticamente pendientes o todo el grupo.
+  - **Sellos Táctiles sobre el PDF (*Papers, Please*)**: clic izquierdo estampa `✓` verde de acierto; clic derecho estampa `✕ -X` de error y **deduce automáticamente** del puntaje en vivo (`Ctrl+Z` deshace); al despachar cae un **sello gigante de goma** (`★ EXCELENTE`, `APROBADO`, `REVISAR`, `NO PRESENTÓ`) y guarda directo en SQLite.
+  - **Portal Flow (Canvas + Audio Generativo)**: estelas ambientales en los márgenes que reaccionan a la velocidad del scroll, evolución de racha (*Calma Nocturna → Ritmo Neón → Zona Flow → 🔥 Hiperfoco Cósmico*), acordes pentatónicos ascendentes con Web Audio API (silenciable) y celebración con confeti + métricas de velocidad al vaciar el mazo.
+
 ## Novedades en v2.4
 
 - **Calificación Rápida por Excepción (`⚡ Máxima a todos`)**:
