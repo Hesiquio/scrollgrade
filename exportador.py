@@ -4,6 +4,7 @@ import shutil
 import tempfile
 import subprocess
 from copy import copy
+from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 import openpyxl
 from openpyxl.styles import Alignment, Font
@@ -90,6 +91,64 @@ def _parse_etiqueta_sesion(etiqueta):
     return ('', txt[:6])
 
 
+MES_NUMERO = {
+    'ENERO': 1, 'FEBRERO': 2, 'MARZO': 3, 'ABRIL': 4,
+    'MAYO': 5, 'JUNIO': 6, 'JULIO': 7, 'AGOSTO': 8,
+    'SEPTIEMBRE': 9, 'OCTUBRE': 10, 'NOVIEMBRE': 11, 'DICIEMBRE': 12,
+}
+
+
+def _resolver_anio_mes(mes_full, periodo):
+    years = [int(y) for y in re.findall(r'\b(20\d{2})\b', periodo or '')]
+    if len(years) >= 2:
+        m_num = MES_NUMERO.get(mes_full, 8)
+        # Periodo típico "Agosto 2026 - Enero 2027": Ago-Dic = primer año, Ene-Jul = segundo año
+        return years[0] if m_num >= 8 else years[1]
+    if len(years) == 1:
+        return years[0]
+    return datetime.now().year
+
+
+def _formatear_fecha_larga(mes_full, dia_val, periodo):
+    if not mes_full or not isinstance(dia_val, int):
+        return ''
+    anio = _resolver_anio_mes(mes_full, periodo)
+    return f"{dia_val:02d}-{mes_full.lower()}-{anio}"
+
+
+def _formatear_fecha_corta(mes_full, dia_val, periodo):
+    if not mes_full or not isinstance(dia_val, int):
+        return ''
+    anio = _resolver_anio_mes(mes_full, periodo)
+    mes_abrev = mes_full[:3].lower()
+    return f"{dia_val:02d}-{mes_abrev}-{str(anio)[-2:]}"
+
+
+def sugerir_fechas_desde_sesiones(sesiones, periodo=''):
+    """
+    Deriva automáticamente:
+      - fecha_inicio: primera sesión (ej. '24-agosto-2026')
+      - fecha_fin: última sesión (ej. '07-septiembre-2026')
+      - fecha_entrega: fecha corta de la última sesión (ej. '07-sep-26')
+    """
+    if not sesiones:
+        return {'fecha_inicio': '', 'fecha_fin': '', 'fecha_entrega': ''}
+
+    etiquetas = [s['etiqueta'] if isinstance(s, dict) else str(s) for s in sesiones]
+    parsed = [_parse_etiqueta_sesion(e) for e in etiquetas]
+    validos = [(m, d) for (m, d) in parsed if m and isinstance(d, int)]
+    if not validos:
+        return {'fecha_inicio': '', 'fecha_fin': '', 'fecha_entrega': ''}
+
+    mes_ini, dia_ini = validos[0]
+    mes_fin, dia_fin = validos[-1]
+    return {
+        'fecha_inicio': _formatear_fecha_larga(mes_ini, dia_ini, periodo),
+        'fecha_fin': _formatear_fecha_larga(mes_fin, dia_fin, periodo),
+        'fecha_entrega': _formatear_fecha_corta(mes_fin, dia_fin, periodo),
+    }
+
+
 def _get_template_path(use_local_base=True):
     # Si existe plantilla_base.xlsx en la carpeta local del docente (con su firma), usarla para el docente principal
     if use_local_base and os.path.exists(TEMPLATE_FALLBACK):
@@ -145,18 +204,6 @@ def generar_excel_unidad(unidad_id,
         conn.close()
         raise ValueError(f"Unidad ID {unidad_id} no encontrada")
 
-    # Persistir fechas si el usuario las proporcionó al exportar
-    f_ini = (fecha_inicio if fecha_inicio is not None else u['fecha_inicio']).strip()
-    f_fin = (fecha_fin if fecha_fin is not None else u['fecha_fin']).strip()
-    f_ent = (fecha_entrega if fecha_entrega is not None else u['fecha_entrega']).strip()
-
-    if fecha_inicio is not None or fecha_fin is not None or fecha_entrega is not None:
-        cur.execute(
-            "UPDATE unidades SET fecha_inicio = ?, fecha_fin = ?, fecha_entrega = ? WHERE id = ?",
-            (f_ini, f_fin, f_ent, unidad_id)
-        )
-        conn.commit()
-
     # 2. Tareas de la unidad
     cur.execute("SELECT id, titulo, puntos_maximos FROM tareas WHERE unidad_id = ? ORDER BY id ASC", (unidad_id,))
     tareas = [dict(r) for r in cur.fetchall()]
@@ -169,6 +216,19 @@ def generar_excel_unidad(unidad_id,
     sesiones_all = [dict(r) for r in cur.fetchall()]
     sesiones = sesiones_all[:len(COL_ASIST)]
     total_sesiones_calc = len(sesiones_all)
+
+    # Resolver fechas: prioridad al valor enviado > guardado en BD > sugerido desde 1a y última sesión
+    sug = sugerir_fechas_desde_sesiones(sesiones_all, u['periodo'])
+    f_ini = (fecha_inicio if fecha_inicio is not None else u['fecha_inicio']).strip() or sug['fecha_inicio']
+    f_fin = (fecha_fin if fecha_fin is not None else u['fecha_fin']).strip() or sug['fecha_fin']
+    f_ent = (fecha_entrega if fecha_entrega is not None else u['fecha_entrega']).strip() or sug['fecha_entrega']
+
+    if fecha_inicio is not None or fecha_fin is not None or fecha_entrega is not None:
+        cur.execute(
+            "UPDATE unidades SET fecha_inicio = ?, fecha_fin = ?, fecha_entrega = ? WHERE id = ?",
+            (f_ini, f_fin, f_ent, unidad_id)
+        )
+        conn.commit()
 
     # 4. Alumnos del grupo ordenados por número de lista
     cur.execute("""

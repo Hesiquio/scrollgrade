@@ -12,7 +12,7 @@ from urllib.parse import urlparse, parse_qs, unquote, quote
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 from db import get_connection, init_db, hash_password, verify_password, BASE_DIR
-from exportador import generar_excel_unidad, convertir_xlsx_a_pdf
+from exportador import generar_excel_unidad, convertir_xlsx_a_pdf, sugerir_fechas_desde_sesiones
 from ingest import (
     STORAGE_DIR,
     RENDERS_DIR,
@@ -1272,6 +1272,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 'completo': todas_calificadas
             })
 
+        fechas_sugeridas = sugerir_fechas_desde_sesiones(sesiones, unidad['periodo'])
+
         conn.close()
         self.send_json({
             'unidad': dict(unidad),
@@ -1281,6 +1283,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 'regla': asist_regla,
                 'total_sesiones': total_sesiones
             },
+            'fechas_sugeridas': fechas_sugeridas,
             'total_puntos_posibles': total_puntos_posibles,
             'alumnos': resumen_alumnos
         })

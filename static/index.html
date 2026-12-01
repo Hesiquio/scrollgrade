@@ -1469,19 +1469,24 @@
       <div id="export-iso-summary" style="padding:10px 12px; border-radius:8px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.35); font-size:0.82rem; color:var(--text-main); margin-bottom:14px; line-height:1.5;"></div>
       <div id="export-iso-warnings" style="display:none; padding:9px 12px; border-radius:8px; background:var(--warning-bg); border:1px solid rgba(245,158,11,0.45); font-size:0.8rem; color:#fcd34d; margin-bottom:14px;"></div>
 
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <span style="font-size:0.78rem; font-weight:700; color:var(--primary);">Fechas del encabezado (editables)</span>
+        <button type="button" class="btn-mini" id="btn-exp-suggest-dates" onclick="aplicarFechasSugeridas()" title="Llenar con la primera y última sesión de asistencia">🔄 Sugerir desde sesiones</button>
+      </div>
+
       <div class="form-grid">
         <div class="field">
-          <label for="exp-fecha-ini">Inicio de Unidad (celda C9)</label>
+          <label for="exp-fecha-ini">Inicio de Unidad — 1.ª sesión (celda C9)</label>
           <input type="text" id="exp-fecha-ini" placeholder="Ej. 24-agosto-2026" autofocus>
         </div>
         <div class="field">
-          <label for="exp-fecha-fin">Fin de Unidad (celda C9)</label>
+          <label for="exp-fecha-fin">Fin de Unidad — última sesión (celda C9)</label>
           <input type="text" id="exp-fecha-fin" placeholder="Ej. 07-septiembre-2026">
         </div>
       </div>
 
       <div class="field">
-        <label for="exp-fecha-entrega">Fecha del Documento (celda F9)</label>
+        <label for="exp-fecha-entrega">Fecha de la Unidad — última sesión (celda F9)</label>
         <input type="text" id="exp-fecha-entrega" placeholder="Ej. 07-sep-26">
       </div>
 
@@ -2703,9 +2708,11 @@
         warnBox.style.display = 'none';
       }
 
-      document.getElementById('exp-fecha-ini').value = u.fecha_inicio || '';
-      document.getElementById('exp-fecha-fin').value = u.fecha_fin || '';
-      document.getElementById('exp-fecha-entrega').value = u.fecha_entrega || '';
+      const sug = currentSummaryData.fechas_sugeridas || { fecha_inicio: '', fecha_fin: '', fecha_entrega: '' };
+      document.getElementById('exp-fecha-ini').value = u.fecha_inicio || sug.fecha_inicio || '';
+      document.getElementById('exp-fecha-fin').value = u.fecha_fin || sug.fecha_fin || '';
+      document.getElementById('exp-fecha-entrega').value = u.fecha_entrega || sug.fecha_entrega || '';
+      document.getElementById('btn-exp-suggest-dates').style.display = sug.fecha_inicio ? 'inline-block' : 'none';
       document.getElementById('exp-sd-cero').checked = false;
       document.getElementById('exp-sd-label').textContent =
         sdCount > 0
@@ -2713,6 +2720,14 @@
           : 'Asignar 0 en columna TOTAL a alumnos Sin Derecho (SD < 80% asistencia)';
 
       openDialog('dlg-export-iso');
+    }
+
+    function aplicarFechasSugeridas() {
+      const sug = (currentSummaryData && currentSummaryData.fechas_sugeridas) || {};
+      if (sug.fecha_inicio) document.getElementById('exp-fecha-ini').value = sug.fecha_inicio;
+      if (sug.fecha_fin) document.getElementById('exp-fecha-fin').value = sug.fecha_fin;
+      if (sug.fecha_entrega) document.getElementById('exp-fecha-entrega').value = sug.fecha_entrega;
+      showToast('✓ Fechas actualizadas desde la primera y última sesión', 'success');
     }
 
     async function descargarListaOficial(formato) {
