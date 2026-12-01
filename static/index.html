@@ -456,7 +456,83 @@
     }
     .no-submission-box.missing p { color: #f87171; font-weight: 600; }
 
-    /* EVALUACIÓN AL PIE DEL DOCUMENTO */
+    /* EVALUACIÓN AL INICIO (RÁPIDA) Y AL PIE DEL DOCUMENTO */
+    .student-card-eval-top {
+      background: #111a2e;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.35);
+      padding: 12px 20px;
+    }
+
+    .student-card-eval-top .eval-row-top {
+      margin-bottom: 8px;
+    }
+
+    .student-card-eval-top .eval-title {
+      font-size: 0.74rem;
+    }
+
+    .student-card-eval-top .score-input-wrap {
+      padding: 2px 8px;
+      width: 132px;
+    }
+
+    .student-card-eval-top .score-input-wrap input {
+      font-size: 1.05rem;
+    }
+
+    .student-card-eval-top .eval-top-bottom-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+
+    .student-card-eval-top .obs-input-wrap {
+      flex: 1;
+      min-width: 220px;
+    }
+
+    .student-card-eval-top .obs-input-wrap input {
+      padding: 7px 11px;
+      font-size: 0.8rem;
+    }
+
+    .recalc-box {
+      display: none;
+      margin-bottom: 12px;
+      padding: 11px 13px;
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 8px;
+      font-size: 0.82rem;
+    }
+
+    .recalc-box label {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      cursor: pointer;
+      color: var(--text-main);
+      font-weight: 600;
+    }
+
+    .recalc-box input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      margin-top: 2px;
+      accent-color: var(--primary);
+      flex-shrink: 0;
+    }
+
+    .recalc-preview {
+      margin-top: 6px;
+      margin-left: 24px;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--primary);
+    }
+
     .student-card-evaluation {
       background: #111a2e;
       border-top: 2px solid #2563eb;
@@ -1219,20 +1295,28 @@
       <div class="form-grid">
         <div class="field">
           <label for="dlg-tarea-puntos">Puntaje Máximo (valor en la unidad)</label>
-          <input type="number" id="dlg-tarea-puntos" min="1" max="1000" step="0.5" value="30">
+          <input type="number" id="dlg-tarea-puntos" min="1" max="1000" step="any" value="30" oninput="updateRecalcPreview()">
         </div>
         <div class="field">
           <label>Valores rápidos de puntaje</label>
           <div style="display:flex; gap:5px; flex-wrap:wrap; padding-top:4px;">
-            <button type="button" class="btn-mini" onclick="document.getElementById('dlg-tarea-puntos').value=10">10</button>
-            <button type="button" class="btn-mini" onclick="document.getElementById('dlg-tarea-puntos').value=20">20</button>
-            <button type="button" class="btn-mini" onclick="document.getElementById('dlg-tarea-puntos').value=25">25</button>
-            <button type="button" class="btn-mini" onclick="document.getElementById('dlg-tarea-puntos').value=30">30</button>
-            <button type="button" class="btn-mini" onclick="document.getElementById('dlg-tarea-puntos').value=40">40</button>
-            <button type="button" class="btn-mini" onclick="document.getElementById('dlg-tarea-puntos').value=50">50</button>
-            <button type="button" class="btn-mini" onclick="document.getElementById('dlg-tarea-puntos').value=100">100</button>
+            <button type="button" class="btn-mini" onclick="setDialogPuntos(10)">10</button>
+            <button type="button" class="btn-mini" onclick="setDialogPuntos(20)">20</button>
+            <button type="button" class="btn-mini" onclick="setDialogPuntos(25)">25</button>
+            <button type="button" class="btn-mini" onclick="setDialogPuntos(30)">30</button>
+            <button type="button" class="btn-mini" onclick="setDialogPuntos(40)">40</button>
+            <button type="button" class="btn-mini" onclick="setDialogPuntos(50)">50</button>
+            <button type="button" class="btn-mini" onclick="setDialogPuntos(100)">100</button>
           </div>
         </div>
+      </div>
+
+      <div class="recalc-box" id="dlg-recalc-box">
+        <label>
+          <input type="checkbox" id="dlg-tarea-recalc" checked>
+          <span>Recalcular calificaciones ya asignadas con regla de 3 proporcional</span>
+        </label>
+        <div class="recalc-preview" id="dlg-recalc-preview"></div>
       </div>
       <div class="field">
         <label for="dlg-tarea-desc">Descripción / Criterios breves (opcional)</label>
@@ -1672,28 +1756,71 @@
         const nextId = (idx + 1 < estudiantes.length) ? estudiantes[idx + 1].estudiante_id : null;
         const califVal = est.calificacion !== null ? est.calificacion : (est.estado === 'no_entrego' ? 0 : '');
         const obsVal = est.observaciones || '';
+        const hasPages = est.pages && est.pages.length > 0;
 
         const chipsHtml = chips.map(val =>
           `<button type="button" class="chip-btn ${Number(califVal) === val && califVal !== '' ? 'active-chip' : ''}" data-chip-est="${est.estudiante_id}" data-chip-val="${val}" onclick="setQuickScore(${est.estudiante_id}, ${val})">${formatScore(val)}</button>`
         ).join('') +
           `<button type="button" class="chip-btn np-btn ${Number(califVal) === 0 && califVal !== '' ? 'active-chip' : ''}" data-chip-est="${est.estudiante_id}" data-chip-val="0" onclick="setQuickScore(${est.estudiante_id}, 0)">NP (0)</button>`;
 
+        const nextBtnTopHtml = nextId
+          ? `<button type="button" class="btn btn-primary btn-sm" onclick="guardarCalificacion(${est.estudiante_id}, 'top'); scrollToStudent(${nextId})">Siguiente ↓</button>`
+          : `<button type="button" class="btn btn-success btn-sm" onclick="guardarCalificacion(${est.estudiante_id}, 'top'); switchView('summary');">✓ Resumen</button>`;
+
+        const evalTopHtml = hasPages ? `
+          <div class="student-card-eval-top">
+            <div class="eval-row-top">
+              <div class="eval-title">⚡ Calificación rápida al inicio (Máx ${formatScore(maxPts)} pts)</div>
+              <div class="eval-save-status" data-est-status="${est.estudiante_id}">✓ Guardado en SQLite</div>
+            </div>
+            <div class="eval-score-bar">
+              <div class="score-input-wrap">
+                <input type="number" min="0" max="${maxPts}" step="any"
+                       data-est-calif="${est.estudiante_id}"
+                       data-pos="top"
+                       value="${califVal}"
+                       placeholder="0-${formatScore(maxPts)}"
+                       oninput="syncEstInputs(${est.estudiante_id}, 'calif', this.value, this)"
+                       onchange="guardarCalificacion(${est.estudiante_id}, 'top')"
+                       onkeydown="if(event.key==='Enter') { guardarCalificacion(${est.estudiante_id}, 'top'); ${nextId ? `scrollToStudent(${nextId})` : ''} }">
+                <span>/ ${formatScore(maxPts)}</span>
+              </div>
+              <div class="quick-chips">${chipsHtml}</div>
+            </div>
+            <div class="eval-top-bottom-row">
+              <div class="obs-input-wrap">
+                <input type="text"
+                       data-est-obs="${est.estudiante_id}"
+                       data-pos="top"
+                       value="${escapeHtml(obsVal)}"
+                       placeholder="Observación opcional..."
+                       oninput="syncEstInputs(${est.estudiante_id}, 'obs', this.value, this)"
+                       onchange="guardarCalificacion(${est.estudiante_id}, 'top')"
+                       onkeydown="if(event.key==='Enter') { guardarCalificacion(${est.estudiante_id}, 'top'); ${nextId ? `scrollToStudent(${nextId})` : ''} }">
+              </div>
+              ${nextBtnTopHtml}
+            </div>
+          </div>
+        ` : '';
+
         const evalHtml = `
           <div class="student-card-evaluation">
             <div class="eval-row-top">
               <div class="eval-title">✏️ Calificación al pie (${escapeHtml(tarea.titulo)} • Máx ${formatScore(maxPts)} pts)</div>
-              <div class="eval-save-status" id="status-${est.estudiante_id}">✓ Guardado en SQLite</div>
+              <div class="eval-save-status" data-est-status="${est.estudiante_id}">✓ Guardado en SQLite</div>
             </div>
 
             <div class="eval-inputs-container">
               <div class="eval-score-bar">
                 <div class="score-input-wrap">
-                  <input type="number" min="0" max="${maxPts}" step="0.5"
-                         id="input-calif-${est.estudiante_id}"
+                  <input type="number" min="0" max="${maxPts}" step="any"
+                         data-est-calif="${est.estudiante_id}"
+                         data-pos="bottom"
                          value="${califVal}"
                          placeholder="0-${formatScore(maxPts)}"
-                         onchange="guardarCalificacion(${est.estudiante_id})"
-                         onkeydown="if(event.key==='Enter') { guardarCalificacion(${est.estudiante_id}); ${nextId ? `scrollToStudent(${nextId})` : ''} }">
+                         oninput="syncEstInputs(${est.estudiante_id}, 'calif', this.value, this)"
+                         onchange="guardarCalificacion(${est.estudiante_id}, 'bottom')"
+                         onkeydown="if(event.key==='Enter') { guardarCalificacion(${est.estudiante_id}, 'bottom'); ${nextId ? `scrollToStudent(${nextId})` : ''} }">
                   <span>/ ${formatScore(maxPts)}</span>
                 </div>
                 <div class="quick-chips">${chipsHtml}</div>
@@ -1701,20 +1828,22 @@
 
               <div class="obs-input-wrap">
                 <input type="text"
-                       id="input-obs-${est.estudiante_id}"
+                       data-est-obs="${est.estudiante_id}"
+                       data-pos="bottom"
                        value="${escapeHtml(obsVal)}"
                        placeholder="Observación opcional (ej: faltó gráfica, muy bien planteado...)"
-                       onchange="guardarCalificacion(${est.estudiante_id})"
-                       onkeydown="if(event.key==='Enter') { guardarCalificacion(${est.estudiante_id}); ${nextId ? `scrollToStudent(${nextId})` : ''} }">
+                       oninput="syncEstInputs(${est.estudiante_id}, 'obs', this.value, this)"
+                       onchange="guardarCalificacion(${est.estudiante_id}, 'bottom')"
+                       onkeydown="if(event.key==='Enter') { guardarCalificacion(${est.estudiante_id}, 'bottom'); ${nextId ? `scrollToStudent(${nextId})` : ''} }">
               </div>
 
               <div class="eval-actions">
                 ${nextId ? `
-                  <button type="button" class="btn btn-primary" onclick="guardarCalificacion(${est.estudiante_id}); scrollToStudent(${nextId})">
+                  <button type="button" class="btn btn-primary" onclick="guardarCalificacion(${est.estudiante_id}, 'bottom'); scrollToStudent(${nextId})">
                     Guardar y siguiente alumno ↓
                   </button>
                 ` : `
-                  <button type="button" class="btn btn-success" onclick="guardarCalificacion(${est.estudiante_id}); switchView('summary');">
+                  <button type="button" class="btn btn-success" onclick="guardarCalificacion(${est.estudiante_id}, 'bottom'); switchView('summary');">
                     ✓ Finalizar y ver Resumen de Unidad
                   </button>
                 `}
@@ -1723,8 +1852,15 @@
           </div>
         `;
 
-        card.innerHTML = headerHtml + pagesHtml + evalHtml;
+        card.innerHTML = headerHtml + evalTopHtml + pagesHtml + evalHtml;
         wrapper.appendChild(card);
+      });
+    }
+
+    function syncEstInputs(estId, kind, val, sourceEl = null) {
+      const selector = kind === 'calif' ? `[data-est-calif="${estId}"]` : `[data-est-obs="${estId}"]`;
+      document.querySelectorAll(selector).forEach(el => {
+        if (el !== sourceEl) el.value = val;
       });
     }
 
@@ -1739,18 +1875,24 @@
     }
 
     async function setQuickScore(estId, score) {
-      document.getElementById(`input-calif-${estId}`).value = score;
+      syncEstInputs(estId, 'calif', score);
       await guardarCalificacion(estId);
     }
 
-    async function guardarCalificacion(estId) {
+    async function guardarCalificacion(estId, pos = 'bottom') {
       if (!currentTareaId) return;
-      const califInput = document.getElementById(`input-calif-${estId}`);
-      const obsInput = document.getElementById(`input-obs-${estId}`);
-      const statusEl = document.getElementById(`status-${estId}`);
+      const califInput = document.querySelector(`[data-est-calif="${estId}"][data-pos="${pos}"]`)
+        || document.querySelector(`[data-est-calif="${estId}"]`);
+      const obsInput = document.querySelector(`[data-est-obs="${estId}"][data-pos="${pos}"]`)
+        || document.querySelector(`[data-est-obs="${estId}"]`);
+      const statusEls = document.querySelectorAll(`[data-est-status="${estId}"]`);
 
-      const calif = califInput.value !== '' ? parseFloat(califInput.value) : null;
-      const obs = obsInput.value.trim();
+      const calif = califInput && califInput.value !== '' ? parseFloat(califInput.value) : null;
+      const obs = obsInput ? obsInput.value.trim() : '';
+
+      // Mantener sincronizados los controles de inicio y fin
+      syncEstInputs(estId, 'calif', calif !== null ? calif : '');
+      syncEstInputs(estId, 'obs', obs);
 
       try {
         const res = await fetch('/api/calificar', {
@@ -1769,8 +1911,8 @@
           return;
         }
 
-        statusEl.classList.add('visible');
-        setTimeout(() => statusEl.classList.remove('visible'), 2200);
+        statusEls.forEach(el => el.classList.add('visible'));
+        setTimeout(() => statusEls.forEach(el => el.classList.remove('visible')), 2200);
 
         const badge = document.getElementById(`nav-badge-${estId}`);
         if (badge) {
@@ -1779,7 +1921,7 @@
         }
 
         document.querySelectorAll(`[data-chip-est="${estId}"]`).forEach(btn => {
-          btn.classList.toggle('active-chip', calif !== null && parseFloat(btn.dataset.chipVal) === calif);
+          btn.classList.toggle('active-chip', calif !== null && Math.abs(parseFloat(btn.dataset.chipVal) - calif) < 1e-6);
         });
 
         recalcularContador();
@@ -1789,7 +1931,7 @@
     }
 
     function recalcularContador() {
-      const inputs = document.querySelectorAll('[id^="input-calif-"]');
+      const inputs = document.querySelectorAll('[data-est-calif][data-pos="bottom"]');
       let calificados = 0;
       inputs.forEach(inp => { if (inp.value !== '') calificados++; });
       updateProgress(calificados, inputs.length);
@@ -1952,6 +2094,34 @@
       document.getElementById('zip-selected-label').innerHTML = `<strong style="color:var(--success);">✓ Seleccionado: ${escapeHtml(file.name)} (${mb} MB)</strong>`;
     }
 
+    let editingOldPuntos = null;
+
+    function setDialogPuntos(val) {
+      document.getElementById('dlg-tarea-puntos').value = val;
+      updateRecalcPreview();
+    }
+
+    function updateRecalcPreview() {
+      const box = document.getElementById('dlg-recalc-box');
+      const preview = document.getElementById('dlg-recalc-preview');
+      const editId = document.getElementById('dlg-tarea-id').value;
+      const newPts = parseFloat(document.getElementById('dlg-tarea-puntos').value);
+
+      if (!editId || !editingOldPuntos || !newPts || newPts <= 0 || Math.abs(newPts - editingOldPuntos) < 1e-9) {
+        box.style.display = 'none';
+        return;
+      }
+
+      const samples = [1.0, 0.9, 0.8].map(r => {
+        const oldVal = Math.round(editingOldPuntos * r * 100) / 100;
+        const newVal = Math.round((oldVal * newPts / editingOldPuntos) * 100) / 100;
+        return `${formatScore(oldVal)} → ${formatScore(newVal)}`;
+      });
+
+      preview.textContent = `Regla de 3 (${formatScore(editingOldPuntos)} → ${formatScore(newPts)} pts): ${samples.join('  •  ')}`;
+      box.style.display = 'block';
+    }
+
     function openTareaDialog(editTareaId = null) {
       if (!currentCursoId || !appInfo.unidades.some(u => u.curso_id === currentCursoId)) {
         showToast('Primero selecciona o crea un curso y una unidad', 'error');
@@ -1959,9 +2129,12 @@
       }
 
       pendingZipFile = null;
+      editingOldPuntos = null;
       document.getElementById('dlg-tarea-zip').value = '';
       document.getElementById('zip-selected-label').textContent = 'Si es examen presencial o actividad sin PDF, puedes dejarlo vacío y calificar directo.';
       document.getElementById('dlg-tarea-progress').style.display = 'none';
+      document.getElementById('dlg-tarea-recalc').checked = true;
+      document.getElementById('dlg-recalc-box').style.display = 'none';
 
       const selUni = document.getElementById('dlg-tarea-unidad');
       selUni.innerHTML = '';
@@ -1977,6 +2150,7 @@
       if (editTareaId) {
         const t = appInfo.tareas.find(x => x.id === editTareaId);
         if (!t) return;
+        editingOldPuntos = Number(t.puntos_maximos) || 100;
         document.getElementById('dlg-tarea-title').textContent = 'Editar Tarea / Subir ZIP';
         document.getElementById('dlg-tarea-id').value = t.id;
         selUni.value = t.unidad_id;
@@ -2005,6 +2179,7 @@
       const titulo = document.getElementById('dlg-tarea-titulo').value.trim();
       const puntos = parseFloat(document.getElementById('dlg-tarea-puntos').value);
       const descripcion = document.getElementById('dlg-tarea-desc').value.trim();
+      const recalcularNotas = document.getElementById('dlg-tarea-recalc').checked;
 
       if (!titulo) { showToast('Escribe el título de la tarea', 'error'); return; }
       if (!puntos || puntos <= 0) { showToast('El puntaje máximo debe ser mayor a 0', 'error'); return; }
@@ -2014,14 +2189,23 @@
 
       try {
         let tareaId = editId ? parseInt(editId, 10) : null;
+        let recalcNote = '';
         if (tareaId) {
           const res = await fetch(`/api/tareas/${tareaId}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ titulo, puntos_maximos: puntos, descripcion })
+            body: JSON.stringify({
+              titulo,
+              puntos_maximos: puntos,
+              descripcion,
+              recalcular_notas: recalcularNotas
+            })
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || 'Error al actualizar tarea');
+          if (data.recalculadas > 0) {
+            recalcNote = ` (${data.recalculadas} notas recalculadas de /${formatScore(data.old_puntos)} a /${formatScore(data.new_puntos)})`;
+          }
         } else {
           const res = await fetch('/api/tareas', {
             method: 'POST',
@@ -2043,13 +2227,13 @@
           const upData = await upRes.json();
           if (!upRes.ok) throw new Error(upData.error || 'Error procesando archivo ZIP');
 
-          let msg = `✓ Tarea guardada: ${upData.entregados}/${upData.total_alumnos} entregas (${upData.total_paginas} págs).`;
+          let msg = `✓ Tarea guardada${recalcNote}: ${upData.entregados}/${upData.total_alumnos} entregas (${upData.total_paginas} págs).`;
           if (upData.no_emparejados && upData.no_emparejados.length) {
             msg += ` (${upData.no_emparejados.length} PDF sin emparejar)`;
           }
           showToast(msg, 'success');
         } else {
-          showToast('✓ Tarea guardada correctamente', 'success');
+          showToast(`✓ Tarea guardada correctamente${recalcNote}`, 'success');
         }
 
         closeDialog('dlg-tarea');
@@ -2571,7 +2755,7 @@
       if (val === null || val === undefined || val === '') return '0';
       const n = Number(val);
       if (Number.isNaN(n)) return '0';
-      return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, '');
+      return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));
     }
 
     function showToast(msg, type = 'success') {

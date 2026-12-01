@@ -845,6 +845,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
         titulo = (body.get('titulo') or '').strip()
         descripcion = (body.get('descripcion') or '').strip()
         puntos_maximos = body.get('puntos_maximos')
+        recalcular_notas = body.get('recalcular_notas', True)
 
         if not titulo:
             self.send_json({'error': 'El título de la tarea es obligatorio'}, status=400)
@@ -857,13 +858,37 @@ class CalificadorHandler(BaseHTTPRequestHandler):
 
         conn = get_connection()
         cur = conn.cursor()
+        cur.execute("SELECT puntos_maximos FROM tareas WHERE id = ?", (tarea_id,))
+        row = cur.fetchone()
+        if not row:
+            conn.close()
+            self.send_json({'error': 'Tarea no encontrada'}, status=404)
+            return
+
+        old_puntos = float(row['puntos_maximos'] or 100.0)
+
         cur.execute(
             "UPDATE tareas SET titulo = ?, descripcion = ?, ponderacion = ?, puntos_maximos = ? WHERE id = ?",
             (titulo, descripcion, puntos_val, puntos_val, tarea_id)
         )
+
+        recalculadas = 0
+        if recalcular_notas and old_puntos > 0 and abs(puntos_val - old_puntos) > 1e-9:
+            cur.execute("""
+                UPDATE entregas
+                SET calificacion = ROUND((calificacion * ?) / ?, 2)
+                WHERE tarea_id = ? AND calificacion IS NOT NULL
+            """, (puntos_val, old_puntos, tarea_id))
+            recalculadas = cur.rowcount
+
         conn.commit()
         conn.close()
-        self.send_json({'success': True})
+        self.send_json({
+            'success': True,
+            'old_puntos': old_puntos,
+            'new_puntos': puntos_val,
+            'recalculadas': recalculadas
+        })
 
     def _cleanup_tarea_files(self, tarea_id):
         for path in (os.path.join(STORAGE_DIR, f'tarea_{tarea_id}'), os.path.join(RENDERS_DIR, f'tarea_{tarea_id}')):
