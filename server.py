@@ -20,6 +20,7 @@ from ingest import (
     importar_alumnos_texto_a_grupo,
     procesar_zip_en_tarea,
     importar_asistencia_excel_a_unidad,
+    importar_asistencia_texto_a_unidad,
     calcular_puntaje_asistencia,
     ASISTENCIA_PESO,
     previsualizar_moodle_para_unidad,
@@ -243,6 +244,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 m_uni_ses = re.match(r'^/api/unidades/(\d+)/sesiones$', path)
                 m_uni_moo = re.match(r'^/api/unidades/(\d+)/importar_moodle$', path)
                 m_uni_exp = re.match(r'^/api/unidades/(\d+)/exportar_excel$', path)
+                m_uni_atx = re.match(r'^/api/unidades/(\d+)/importar_asistencia_texto$', path)
                 m_ses_fal = re.match(r'^/api/sesiones/(\d+)/faltas_rapidas$', path)
                 if m_grp_est:
                     self.handle_add_estudiante(int(m_grp_est.group(1)), body)
@@ -254,6 +256,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                     self.handle_importar_moodle(int(m_uni_moo.group(1)), body)
                 elif m_uni_exp:
                     self.handle_exportar_excel(int(m_uni_exp.group(1)), body)
+                elif m_uni_atx:
+                    self.handle_import_asistencia_texto(int(m_uni_atx.group(1)), body)
                 elif m_ses_fal:
                     self.handle_faltas_rapidas(int(m_ses_fal.group(1)), body)
                 else:
@@ -1519,6 +1523,18 @@ class CalificadorHandler(BaseHTTPRequestHandler):
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
+        self.send_json({'success': True, **report})
+
+    def handle_import_asistencia_texto(self, unidad_id, body):
+        texto = body.get('texto') or ''
+        reemplazar = bool(body.get('reemplazar', True))
+        agregar_faltantes = bool(body.get('agregar_faltantes', False))
+        report = importar_asistencia_texto_a_unidad(
+            texto,
+            unidad_id,
+            reemplazar=reemplazar,
+            agregar_faltantes=agregar_faltantes,
+        )
         self.send_json({'success': True, **report})
 
     # ------------------------------------------------------------------

@@ -681,6 +681,254 @@ def importar_asistencia_excel_a_unidad(excel_path, unidad_id, reemplazar=True):
     }
 
 
+def _formatear_etiqueta_fecha_texto(raw):
+    """
+    Normaliza etiquetas de fecha pegadas desde Excel/Sheets:
+    '24-ago' -> '24 AGO', '03-sep' -> '3 SEP', '24/08' -> '24 AGO', etc.
+    """
+    s = (raw or '').strip()
+    if not s:
+        return ''
+    m1 = re.match(r'^(\d{1,2})\s*[-/\s]\s*([A-Za-zÁÉÍÓÚáéíóú]{3,})$', s)
+    if m1:
+        dia = int(m1.group(1))
+        mes = m1.group(2).upper()[:3]
+        return f"{dia} {mes}"
+    m2 = re.match(r'^(\d{1,2})\s*[-/]\s*(\d{1,2})(?:\s*[-/]\s*\d{2,4})?$', s)
+    if m2:
+        meses = ['', 'ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC']
+        dia = int(m2.group(1))
+        mes_n = int(m2.group(2))
+        if 1 <= mes_n <= 12:
+            return f"{dia} {meses[mes_n]}"
+    return s
+
+
+def _es_etiqueta_fecha(txt):
+    s = (txt or '').strip()
+    if not s:
+        return False
+    return bool(
+        re.match(r'^\d{1,2}\s*[-/\s]\s*[A-Za-zÁÉÍÓÚáéíóú]{3,}$', s)
+        or re.match(r'^\d{1,2}\s*[-/]\s*\d{1,2}(\s*[-/]\s*\d{2,4})?$', s)
+        or re.match(r'^\d{4}-\d{1,2}-\d{1,2}$', s)
+    )
+
+
+def parsear_texto_asistencia(texto):
+    """
+    Parsea bloques de asistencia pegados directo desde Excel / Google Sheets (Ctrl+C -> Ctrl+V),
+    por ejemplo:
+        \t\tUT 1\tUT 1\tUT 1
+        \t\tLu\tJu\tLu
+        \t\t24-ago\t27-ago\t31-ago
+        240204034\tALONSO CHI ARTURO\tp\tp\tp
+    Soporta filas con (Matrícula, Nombre, marcas...) o (No., Matrícula, Nombre, marcas...).
+    """
+    raw_lines = [ln.rstrip('\r\n') for ln in (texto or '').splitlines() if ln.strip()]
+    if not raw_lines:
+        raise ValueError('No se pegó ningún dato de asistencia.')
+
+    # Detectar delimitador predominante
+    has_tabs = any('\t' in ln for ln in raw_lines)
+    delim = '\t' if has_tabs else (';' if any(';' in ln for ln in raw_lines) else ',')
+
+    grid = [[c.strip() for c in ln.split(delim)] for ln in raw_lines]
+
+    # 1. Separar filas de estudiantes (tienen matrícula o nombre + marcas válidas al final)
+    student_rows = []
+    header_rows = []
+
+    for row in grid:
+        non_empty = [c for c in row if c != '']
+        if not non_empty:
+            continue
+
+        # Determinar dónde empiezan los datos de identidad del estudiante
+        # Caso A: col0=No.(digitos cortos <=3), col1=Matrícula(>=5 chars), col2=Nombre, col3+=marcas
+        # Caso B: col0=Matrícula(>=5 chars), col1=Nombre, col2+=marcas
+        c0 = row[0] if len(row) > 0 else ''
+        c1 = row[1] if len(row) > 1 else ''
+        c2 = row[2] if len(row) > 2 else ''
+
+        is_student = False
+        mark_start = 2
+        mat = ''
+        nom = ''
+
+        if c0.isdigit() and len(c0) <= 3 and len(c1) >= 5 and any(ch.isdigit() for ch in c1) and len(c2) >= 3:
+            is_student = True
+            mark_start = 3
+            mat, nom = c1, c2
+        elif len(c0) >= 5 and any(ch.isdigit() for ch in c0) and len(c1) >= 3 and not _es_etiqueta_fecha(c0):
+            is_student = True
+            mark_start = 2
+            mat, nom = c0, c1
+        elif c0 and not _es_etiqueta_fecha(c0) and len(row) >= 2:
+            # Verificar si las columnas a partir de 1 o 2 son mayormente marcas válidas (p, f, J, r, ·, /)
+            marks_from_2 = [normalizar_estado_asistencia(x) for x in row[2:] if x != '']
+            marks_from_1 = [normalizar_estado_asistencia(x) for x in row[1:] if x != '']
+            if len(row) >= 3 and marks_from_2 and all(m is not None for m in marks_from_2) and len(c1) >= 3:
+                is_student = True
+                mark_start = 2
+                mat, nom = c0, c1
+            elif marks_from_1 and all(m is not None for m in marks_from_1) and len(c0) >= 5 and ' ' in c0:
+                is_student = True
+                mark_start = 1
+                mat, nom = '', c0
+
+        if is_student:
+            student_rows.append((row, mark_start, mat, nom))
+        else:
+            header_rows.append(row)
+
+    if not student_rows:
+        raise ValueError('No se reconocieron filas de estudiantes con asistencias (verifica incluir Matrícula, Nombre y marcas p/f/J/r).')
+
+    # Determinar índice de inicio de marcas y cantidad máxima de columnas de sesiones
+    mark_start = student_rows[0][1]
+    num_sessions = max(len(r) - mark_start for (r, _, _, _) in student_rows)
+    if num_sessions <= 0:
+        raise ValueError('No se encontraron columnas de asistencia (p, f, J, r, ·, /).')
+
+    # 2. Buscar la mejor fila de fechas entre header_rows (prioridad a la que contiene fechas como 24-ago, 03-sep)
+    sesiones_labels = []
+    best_header = None
+    best_date_hits = -1
+
+    for hrow in header_rows:
+        # Las etiquetas pueden estar alineadas en mark_start.. o desde 0 si se copió sin tabs iniciales
+        slice_aligned = hrow[mark_start:mark_start + num_sessions] if len(hrow) > mark_start else []
+        date_hits_aligned = sum(1 for x in slice_aligned if _es_etiqueta_fecha(x))
+
+        # Si el usuario pegó la fila de fechas sin los tabs iniciales (p. ej. '24-ago\t27-ago...')
+        non_empty_h = [x for x in hrow if x != '']
+        date_hits_compact = sum(1 for x in non_empty_h if _es_etiqueta_fecha(x))
+
+        if date_hits_aligned > best_date_hits and date_hits_aligned > 0:
+            best_date_hits = date_hits_aligned
+            best_header = slice_aligned
+        elif date_hits_compact > best_date_hits and date_hits_compact > 0 and len(non_empty_h) == num_sessions:
+            best_date_hits = date_hits_compact
+            best_header = non_empty_h
+
+    if best_header:
+        for i in range(num_sessions):
+            lbl = _formatear_etiqueta_fecha_texto(best_header[i]) if i < len(best_header) else ''
+            sesiones_labels.append(lbl or f"Sesión {i + 1}")
+    else:
+        # Respaldo: usar la última fila de encabezado no vacía que no sea UT / días semana, o "Sesión N"
+        sesiones_labels = [f"Sesión {i + 1}" for i in range(num_sessions)]
+
+    # 3. Construir registros normalizados
+    registros = []
+    for row, m_start, mat, nom in student_rows:
+        estados = []
+        for i in range(num_sessions):
+            raw_val = row[m_start + i] if (m_start + i) < len(row) else ''
+            code = normalizar_estado_asistencia(raw_val)
+            estados.append(code or 'P')
+        registros.append({
+            'matricula': mat.strip(),
+            'nombre': ' '.join(nom.strip().split()),
+            'estados': estados,
+        })
+
+    return {
+        'sesiones': sesiones_labels,
+        'registros': registros,
+    }
+
+
+def importar_asistencia_texto_a_unidad(texto, unidad_id, reemplazar=True, agregar_faltantes=False):
+    """
+    Importa asistencias pegadas directamente desde Excel / Google Sheets hacia una unidad temática.
+    """
+    parsed = parsear_texto_asistencia(texto)
+    sesiones_labels = parsed['sesiones']
+    registros = parsed['registros']
+
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute("""
+        SELECT u.id, c.grupo_id
+        FROM unidades u
+        JOIN cursos c ON u.curso_id = c.id
+        WHERE u.id = ?
+    """, (unidad_id,))
+    u_row = cur.fetchone()
+    if not u_row:
+        conn.close()
+        raise ValueError(f"Unidad ID {unidad_id} no encontrada")
+
+    grupo_id = u_row['grupo_id']
+
+    if agregar_faltantes:
+        lista_upsert = [(None, r['matricula'], r['nombre']) for r in registros if r['matricula'] and r['nombre']]
+        if lista_upsert:
+            _upsert_estudiantes_a_grupo(cur, grupo_id, lista_upsert)
+
+    cur.execute("""
+        SELECT e.id, e.matricula, e.nombre_completo, ge.numero_lista
+        FROM grupo_estudiantes ge
+        JOIN estudiantes e ON ge.estudiante_id = e.id
+        WHERE ge.grupo_id = ?
+        ORDER BY ge.numero_lista ASC, e.nombre_completo ASC
+    """, (grupo_id,))
+    alumnos = [dict(r) for r in cur.fetchall()]
+    by_matricula = {str(a['matricula']).strip().upper(): a for a in alumnos}
+
+    if reemplazar:
+        cur.execute("DELETE FROM sesiones_asistencia WHERE unidad_id = ?", (unidad_id,))
+        base_orden = 0
+    else:
+        cur.execute("SELECT COALESCE(MAX(orden), 0) as mx FROM sesiones_asistencia WHERE unidad_id = ?", (unidad_id,))
+        base_orden = cur.fetchone()['mx']
+
+    sesion_ids = []
+    for idx, lbl in enumerate(sesiones_labels, 1):
+        cur.execute(
+            "INSERT INTO sesiones_asistencia (unidad_id, etiqueta, fecha, orden) VALUES (?, ?, '', ?)",
+            (unidad_id, lbl, base_orden + idx)
+        )
+        sesion_ids.append(cur.lastrowid)
+
+    alumnos_actualizados = 0
+    registros_guardados = 0
+    no_encontrados = []
+
+    for reg in registros:
+        al = by_matricula.get(reg['matricula'].upper()) if reg['matricula'] else None
+        if not al and reg['nombre']:
+            al, _ = _match_student(reg['nombre'], alumnos)
+
+        if not al:
+            no_encontrados.append(f"{reg['matricula']} {reg['nombre']}".strip())
+            continue
+
+        alumnos_actualizados += 1
+        for sid, estado in zip(sesion_ids, reg['estados']):
+            cur.execute("""
+                INSERT INTO asistencias (sesion_id, estudiante_id, estado)
+                VALUES (?, ?, ?)
+                ON CONFLICT(sesion_id, estudiante_id) DO UPDATE SET estado = excluded.estado
+            """, (sid, al['id'], estado))
+            registros_guardados += 1
+
+    conn.commit()
+    conn.close()
+
+    return {
+        'unidad_id': unidad_id,
+        'sesiones_importadas': len(sesion_ids),
+        'etiquetas': sesiones_labels,
+        'alumnos_actualizados': alumnos_actualizados,
+        'registros_guardados': registros_guardados,
+        'no_encontrados': no_encontrados,
+    }
+
+
 # ----------------------------------------------------------------------
 # IMPORTADOR DE EXÁMENES Y CALIFICACIONES DE MOODLE (.ods, .xlsx, .csv)
 # ----------------------------------------------------------------------

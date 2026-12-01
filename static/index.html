@@ -1147,6 +1147,9 @@
               📂 Importar Asistencia desde Excel (.xlsx)
               <input type="file" id="att-excel-input" accept=".xlsx" style="display:none;" onchange="importarAsistenciaExcel(this)">
             </label>
+            <button type="button" class="btn btn-accent" onclick="openPasteAsistenciaDialog()">
+              📋 Pegar Asistencia (Ctrl+V)
+            </button>
             <button type="button" class="btn btn-primary" onclick="crearSesionAsistencia()">
               ➕ Nueva Sesión
             </button>
@@ -1458,6 +1461,37 @@
       </div>
     </section>
   </div>
+
+  <!-- MODAL NATIVO: PEGAR ASISTENCIA DIRECTO DESDE EXCEL / GOOGLE SHEETS -->
+  <dialog id="dlg-paste-asistencia" closedby="any" aria-labelledby="dlg-paste-att-title" style="width:min(680px, 95vw);">
+    <div class="dialog-header">
+      <h1 id="dlg-paste-att-title">📋 Pegar Asistencia desde Excel / Google Sheets</h1>
+      <button type="button" class="dialog-close-btn" onclick="closeDialog('dlg-paste-asistencia')" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="dialog-body">
+      <p class="helper-text" style="margin-bottom:10px;">
+        Copia directamente tu bloque de asistencias (<code>Ctrl+C</code>) con o sin encabezados de unidad/días/fechas (<code>24-ago</code>, <code>27-ago</code>...) y pégalo aquí abajo. Acepta <strong>p</strong> (Presente), <strong>f</strong> (Falta), <strong>J</strong> (Justificada), <strong>r</strong> (Retardo), <strong>·</strong> y <strong>/</strong>.
+      </p>
+      <div class="field">
+        <label for="paste-att-textarea">Bloque copiado (Matrícula [Tab] Nombre [Tab] marcas...)</label>
+        <textarea id="paste-att-textarea" rows="11" style="font-family:var(--font-mono); font-size:0.78rem; white-space:pre; overflow-x:auto;" placeholder="		UT 1	UT 1	UT 1&#10;		Lu	Ju	Lu&#10;		24-ago	27-ago	31-ago&#10;240204034	ALONSO CHI ARTURO	p	p	p&#10;240204004	HERRERA RAMOS JUSTIN	f	p	p&#10;230204005	SALAZAR ARROYO ALAN	J	p	f" autofocus></textarea>
+      </div>
+      <div class="recalc-box" style="display:block; margin-bottom:4px;">
+        <label style="margin-bottom:6px;">
+          <input type="checkbox" id="paste-att-replace" checked>
+          <span>Reemplazar las sesiones actuales de esta unidad</span>
+        </label>
+        <label>
+          <input type="checkbox" id="paste-att-add-missing">
+          <span>Dar de alta automáticamente en el grupo si hay alumnos nuevos en el bloque pegado</span>
+        </label>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-paste-asistencia')">Cancelar</button>
+      <button type="button" class="btn btn-success" id="btn-save-paste-att" onclick="importarAsistenciaTexto()">📥 Importar Asistencias</button>
+    </div>
+  </dialog>
 
   <!-- MODAL NATIVO: GENERAR LISTA OFICIAL ISO (PLANTILLA BASE EXCEL / PDF) -->
   <dialog id="dlg-export-iso" closedby="any" aria-labelledby="dlg-export-title" style="width:min(580px, 95vw);">
@@ -2518,10 +2552,58 @@
         return;
       }
 
-      attendanceDirty = false;
+      attendanceDirty = true;
       showToast(`✓ ${data.sesiones_importadas} sesiones (${data.etiquetas.join(', ')}) importadas para ${data.alumnos_actualizados} alumnos.`, 'success');
       await refreshAll({ cursoId: currentCursoId, unidadId: currentUnidadId, tareaId: currentTareaId });
       await loadAttendance();
+    }
+
+    function openPasteAsistenciaDialog() {
+      if (!currentUnidadId) {
+        showToast('Selecciona una unidad primero', 'error');
+        return;
+      }
+      document.getElementById('paste-att-textarea').value = '';
+      document.getElementById('paste-att-replace').checked = true;
+      document.getElementById('paste-att-add-missing').checked = false;
+      openDialog('dlg-paste-asistencia');
+    }
+
+    async function importarAsistenciaTexto() {
+      if (!currentUnidadId) return;
+      const texto = document.getElementById('paste-att-textarea').value;
+      if (!texto.trim()) {
+        showToast('Pega primero el bloque de asistencias desde Excel o Sheets', 'error');
+        return;
+      }
+      const reemplazar = document.getElementById('paste-att-replace').checked;
+      const agregar_faltantes = document.getElementById('paste-att-add-missing').checked;
+
+      const btn = document.getElementById('btn-save-paste-att');
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/unidades/${currentUnidadId}/importar_asistencia_texto`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ texto, reemplazar, agregar_faltantes })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Error importando asistencias pegadas');
+
+        attendanceDirty = true;
+        closeDialog('dlg-paste-asistencia');
+        let msg = `✓ ${data.sesiones_importadas} sesiones (${data.etiquetas.join(', ')}) importadas para ${data.alumnos_actualizados} alumnos.`;
+        if (data.no_encontrados && data.no_encontrados.length) {
+          msg += ` (${data.no_encontrados.length} no encontrados en este grupo)`;
+        }
+        showToast(msg, 'success');
+        await refreshAll({ cursoId: currentCursoId, unidadId: currentUnidadId, tareaId: currentTareaId });
+        await loadAttendance();
+      } catch (e) {
+        showToast(e.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
     }
 
     function openManageCursos() {
