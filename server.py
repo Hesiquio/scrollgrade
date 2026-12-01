@@ -245,6 +245,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 m_uni_moo = re.match(r'^/api/unidades/(\d+)/importar_moodle$', path)
                 m_uni_exp = re.match(r'^/api/unidades/(\d+)/exportar_excel$', path)
                 m_uni_atx = re.match(r'^/api/unidades/(\d+)/importar_asistencia_texto$', path)
+                m_tar_mas = re.match(r'^/api/tareas/(\d+)/calificar_masivo$', path)
                 m_ses_fal = re.match(r'^/api/sesiones/(\d+)/faltas_rapidas$', path)
                 if m_grp_est:
                     self.handle_add_estudiante(int(m_grp_est.group(1)), body)
@@ -258,6 +259,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                     self.handle_exportar_excel(int(m_uni_exp.group(1)), body)
                 elif m_uni_atx:
                     self.handle_import_asistencia_texto(int(m_uni_atx.group(1)), body)
+                elif m_tar_mas:
+                    self.handle_calificar_masivo(int(m_tar_mas.group(1)), body)
                 elif m_ses_fal:
                     self.handle_faltas_rapidas(int(m_ses_fal.group(1)), body)
                 else:
@@ -1050,7 +1053,11 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 ent.calificacion,
                 ent.observaciones,
                 COALESCE(ent.estado, 'pendiente') as estado,
-                ent.fecha_calificacion
+                ent.fecha_calificacion,
+                COALESCE(ent.fecha_subida, '') as fecha_subida,
+                COALESCE(ent.fecha_subida_origen, '') as fecha_subida_origen,
+                COALESCE(ent.pdf_hash, '') as pdf_hash,
+                COALESCE(ent.pdf_autor, '') as pdf_autor
             FROM grupo_estudiantes ge
             JOIN estudiantes e ON ge.estudiante_id = e.id
             LEFT JOIN entregas ent ON ent.estudiante_id = e.id AND ent.tarea_id = ?
@@ -1089,7 +1096,41 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 item['asistencia_resumen'] = ''
 
             item['pages'] = pages
+            item['orden_subida'] = None
+            item['duplicado_grupo'] = None
             estudiantes.append(item)
+
+        # Calcular orden cronológico de subida (#1 = primero en subir, #N = último)
+        con_fecha = [e for e in estudiantes if e['fecha_subida']]
+        con_fecha.sort(key=lambda e: (e['fecha_subida'], e['numero_lista'] or 999))
+        for rank, est in enumerate(con_fecha, 1):
+            est['orden_subida'] = rank
+
+        # Detectar archivos PDF idénticos (mismo SHA-256)
+        hash_groups = {}
+        for est in estudiantes:
+            h = est['pdf_hash']
+            if h:
+                hash_groups.setdefault(h, []).append(est)
+
+        grupos_duplicados = 0
+        for h, members in hash_groups.items():
+            if len(members) < 2:
+                continue
+            grupos_duplicados += 1
+            # Ordenar miembros por fecha de subida (o número de lista si no hay fecha)
+            ordered = sorted(members, key=lambda e: (e['fecha_subida'] or '9999', e['numero_lista'] or 999))
+            primero = ordered[0]
+            for est in members:
+                companeros = [m['nombre_completo'] for m in ordered if m['estudiante_id'] != est['estudiante_id']]
+                est['duplicado_grupo'] = {
+                    'hash_corto': h[:8],
+                    'total': len(members),
+                    'primero_nombre': primero['nombre_completo'],
+                    'primero_fecha': primero['fecha_subida'],
+                    'es_primero': est['estudiante_id'] == primero['estudiante_id'],
+                    'companeros': companeros,
+                }
 
         conn.close()
         self.send_json({
@@ -1097,7 +1138,115 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             'total_alumnos': len(estudiantes),
             'entregados': entregados_count,
             'calificados': calificados_count,
+            'resumen_subidas': {
+                'total_con_fecha': len(con_fecha),
+                'grupos_duplicados': grupos_duplicados,
+            },
             'estudiantes': estudiantes
+        })
+
+    def handle_calificar_masivo(self, tarea_id, body):
+        """
+        Asigna una calificación base (por defecto puntos_maximos) a los alumnos que entregaron
+        para acelerar la calificación por excepción.
+        modo: 'pendientes' (solo los entregados sin nota) | 'entregados' (todos los que entregaron)
+        """
+        modo = body.get('modo', 'pendientes')
+        excluir_sd = bool(body.get('excluir_sd', False))
+
+        conn = get_connection()
+        cur = conn.cursor()
+
+        cur.execute("""
+            SELECT t.id, t.unidad_id, t.puntos_maximos, c.grupo_id
+            FROM tareas t
+            JOIN unidades u ON t.unidad_id = u.id
+            JOIN cursos c ON u.curso_id = c.id
+            WHERE t.id = ?
+        """, (tarea_id,))
+        tarea = cur.fetchone()
+        if not tarea:
+            conn.close()
+            self.send_json({'error': 'Tarea no encontrada'}, status=404)
+            return
+
+        calif_raw = body.get('calificacion')
+        calif_val = float(calif_raw) if (calif_raw is not None and calif_raw != '') else float(tarea['puntos_maximos'] or 100.0)
+        if calif_val < 0:
+            conn.close()
+            self.send_json({'error': 'La calificación no puede ser negativa'}, status=400)
+            return
+
+        # Verificar asistencia si se excluyen alumnos SD (< 80%)
+        sd_set = set()
+        if excluir_sd:
+            cur.execute("SELECT id FROM sesiones_asistencia WHERE unidad_id = ?", (tarea['unidad_id'],))
+            s_ids = [r['id'] for r in cur.fetchall()]
+            if s_ids:
+                ph = ','.join('?' for _ in s_ids)
+                cur.execute(f"SELECT sesion_id, estudiante_id, estado FROM asistencias WHERE sesion_id IN ({ph})", s_ids)
+                asist_map = {(r['sesion_id'], r['estudiante_id']): r['estado'] for r in cur.fetchall()}
+                cur.execute("SELECT estudiante_id FROM grupo_estudiantes WHERE grupo_id = ?", (tarea['grupo_id'],))
+                for r in cur.fetchall():
+                    eid = r['estudiante_id']
+                    estados = [asist_map.get((sid, eid), 'P') for sid in s_ids]
+                    if calcular_puntaje_asistencia(estados, len(s_ids), 0, 'proporcional')['alerta_80']:
+                        sd_set.add(eid)
+
+        # Detectar si esta tarea tiene archivos PDF subidos (ZIP) o es evaluación directa sin PDFs
+        cur.execute("SELECT COUNT(*) as c FROM entregas WHERE tarea_id = ? AND total_paginas > 0", (tarea_id,))
+        tiene_pdfs = cur.fetchone()['c'] > 0
+
+        cur.execute("""
+            SELECT
+                e.id as estudiante_id,
+                COALESCE(ent.total_paginas, 0) as total_paginas,
+                ent.calificacion,
+                COALESCE(ent.estado, 'pendiente') as estado
+            FROM grupo_estudiantes ge
+            JOIN estudiantes e ON ge.estudiante_id = e.id
+            LEFT JOIN entregas ent ON ent.estudiante_id = e.id AND ent.tarea_id = ?
+            WHERE ge.grupo_id = ?
+        """, (tarea_id, tarea['grupo_id']))
+
+        actualizados = 0
+        omitidos_sin_entrega = 0
+        omitidos_sd = 0
+        omitidos_ya_calificados = 0
+
+        for al in cur.fetchall():
+            eid = al['estudiante_id']
+            entrego = (al['total_paginas'] > 0 and al['estado'] != 'no_entrego') if tiene_pdfs else (al['estado'] != 'no_entrego')
+
+            if not entrego:
+                omitidos_sin_entrega += 1
+                continue
+            if excluir_sd and eid in sd_set:
+                omitidos_sd += 1
+                continue
+            if modo == 'pendientes' and al['estado'] == 'calificado' and al['calificacion'] is not None:
+                omitidos_ya_calificados += 1
+                continue
+
+            cur.execute("""
+                INSERT INTO entregas (tarea_id, estudiante_id, calificacion, estado, fecha_calificacion)
+                VALUES (?, ?, ?, 'calificado', datetime('now', 'localtime'))
+                ON CONFLICT(tarea_id, estudiante_id) DO UPDATE SET
+                    calificacion = excluded.calificacion,
+                    estado = 'calificado',
+                    fecha_calificacion = excluded.fecha_calificacion
+            """, (tarea_id, eid, calif_val))
+            actualizados += 1
+
+        conn.commit()
+        conn.close()
+        self.send_json({
+            'success': True,
+            'calificacion': calif_val,
+            'actualizados': actualizados,
+            'omitidos_sin_entrega': omitidos_sin_entrega,
+            'omitidos_sd': omitidos_sd,
+            'omitidos_ya_calificados': omitidos_ya_calificados,
         })
 
     def handle_api_calificar(self, body):

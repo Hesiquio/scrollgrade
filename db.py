@@ -154,6 +154,10 @@ def _create_fresh_schema(cur):
         observaciones TEXT,
         fecha_calificacion DATETIME,
         estado TEXT DEFAULT 'pendiente', -- 'pendiente', 'calificado', 'no_entrego'
+        fecha_subida TEXT DEFAULT '',
+        fecha_subida_origen TEXT DEFAULT '', -- 'moodle_zip', 'pdf_meta'
+        pdf_hash TEXT DEFAULT '',
+        pdf_autor TEXT DEFAULT '',
         UNIQUE(tarea_id, estudiante_id)
     );
     ''')
@@ -351,6 +355,17 @@ def init_db():
     tarea_cols = _get_columns(cur, 'tareas')
     if 'tipo' not in tarea_cols:
         cur.execute("ALTER TABLE tareas ADD COLUMN tipo TEXT DEFAULT 'tarea'")
+
+    # Migración incremental v2.4: metadatos de entrega (fecha de subida, hash SHA-256, autor PDF)
+    ent_cols = _get_columns(cur, 'entregas')
+    if 'fecha_subida' not in ent_cols:
+        cur.execute("ALTER TABLE entregas ADD COLUMN fecha_subida TEXT DEFAULT ''")
+    if 'fecha_subida_origen' not in ent_cols:
+        cur.execute("ALTER TABLE entregas ADD COLUMN fecha_subida_origen TEXT DEFAULT ''")
+    if 'pdf_hash' not in ent_cols:
+        cur.execute("ALTER TABLE entregas ADD COLUMN pdf_hash TEXT DEFAULT ''")
+    if 'pdf_autor' not in ent_cols:
+        cur.execute("ALTER TABLE entregas ADD COLUMN pdf_autor TEXT DEFAULT ''")
 
     # Asegurar que exista al menos un docente administrador
     cur.execute("SELECT COUNT(*) as count FROM docentes")

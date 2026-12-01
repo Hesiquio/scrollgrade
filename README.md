@@ -4,6 +4,17 @@
 
 ---
 
+## Novedades en v2.4
+
+- **Calificación Rápida por Excepción (`⚡ Máxima a todos`)**:
+  - Asigna en 1 clic la nota máxima (o cualquier puntaje base) solo a los estudiantes que sí entregaron — con opción de aplicar únicamente a pendientes o a todos los entregados, y opción de excluir a alumnos **Sin Derecho (`SD`)**.
+- **Fecha/Hora Exacta de Subida, Orden de Entrega y Detección de Archivos Idénticos**:
+  - Conserva la fecha y hora exacta al segundo de subida de Moodle desde el `.zip`, el autor interno del PDF y su huella `SHA-256`.
+  - Muestra badge con posición cronológica (`🕒 #1/19 • 28-sep 23:32`) y permite ordenar el Feed por **Lista oficial**, **Primeros en subir**, **Últimos en subir** o **Archivos idénticos primero**.
+  - Detecta automáticamente entregas con el mismo archivo PDF (`🔗 Idéntico`) indicando quién lo subió primero.
+- **Pegar Asistencia Directo (`📋 Pegar Asistencia Ctrl+V`)** desde Excel o Google Sheets (`p, f, J, r`) conservando el importador `.xlsx`.
+- **Fechas ISO Sugeridas Automáticamente** desde la primera y última sesión de asistencia (editables).
+
 ## Novedades en v2.3
 
 - **Motor de Generación Oficial ISO (`⬇️ Generar Lista Oficial (ISO)`)**:

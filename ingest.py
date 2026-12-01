@@ -2,9 +2,12 @@ import os
 import re
 import csv
 import glob
+import time
 import shutil
+import hashlib
 import zipfile
 import subprocess
+from datetime import datetime
 import xml.etree.ElementTree as ET
 import openpyxl
 from db import get_connection, init_db
@@ -199,12 +202,87 @@ def importar_alumnos_texto_a_grupo(texto, grupo_id):
 
 
 def _safe_extract_zip(zip_path, target_dir):
+    """
+    Extrae un ZIP de forma segura y retorna un mapa {realpath: 'YYYY-MM-DD HH:MM:SS'}
+    con la fecha y hora exacta registrada por Moodle en cada archivo del ZIP.
+    """
+    timestamps = {}
     with zipfile.ZipFile(zip_path, 'r') as z:
         for member in z.infolist():
             member_path = os.path.realpath(os.path.join(target_dir, member.filename))
             if not member_path.startswith(os.path.realpath(target_dir)):
                 continue
             z.extract(member, target_dir)
+            if not member.is_dir():
+                dt_tuple = member.date_time
+                if dt_tuple and dt_tuple[0] >= 2000:
+                    dt_str = f"{dt_tuple[0]:04d}-{dt_tuple[1]:02d}-{dt_tuple[2]:02d} {dt_tuple[3]:02d}:{dt_tuple[4]:02d}:{dt_tuple[5]:02d}"
+                    timestamps[member_path] = dt_str
+                    try:
+                        epoch = time.mktime((dt_tuple[0], dt_tuple[1], dt_tuple[2], dt_tuple[3], dt_tuple[4], dt_tuple[5], 0, 0, -1))
+                        os.utime(member_path, (epoch, epoch))
+                    except Exception:
+                        pass
+    return timestamps
+
+
+def _parse_pdfinfo_date(raw_str):
+    """
+    Convierte fechas de pdfinfo como 'Mon Sep 28 23:32:16 2026 CST' a 'YYYY-MM-DD HH:MM:SS'.
+    """
+    s = (raw_str or '').strip()
+    if not s:
+        return ''
+    # Quitar zona horaria al final (ej. CST, CDT, UTC, -06)
+    parts = s.split()
+    if len(parts) >= 5:
+        candidate = ' '.join(parts[:5])
+        for fmt in ('%a %b %d %H:%M:%S %Y', '%b %d %H:%M:%S %Y'):
+            try:
+                dt = datetime.strptime(candidate, fmt)
+                return dt.strftime('%Y-%m-%d %H:%M:%S')
+            except ValueError:
+                pass
+    return ''
+
+
+def _extraer_meta_pdf(pdf_paths):
+    """
+    Calcula hash SHA-256 combinado de los PDFs de una entrega y extrae Author / ModDate / CreationDate vía pdfinfo.
+    """
+    h = hashlib.sha256()
+    autor = ''
+    fecha_pdf = ''
+    for idx, p in enumerate(pdf_paths):
+        if not os.path.isfile(p):
+            continue
+        with open(p, 'rb') as f:
+            while True:
+                chunk = f.read(65536)
+                if not chunk:
+                    break
+                h.update(chunk)
+        if idx == 0:
+            try:
+                res = subprocess.run(['pdfinfo', p], capture_output=True, text=True, timeout=5)
+                if res.returncode == 0:
+                    mod_d = ''
+                    cre_d = ''
+                    for ln in res.stdout.splitlines():
+                        if ln.startswith('Author:'):
+                            autor = ln.split(':', 1)[1].strip()[:120]
+                        elif ln.startswith('ModDate:'):
+                            mod_d = _parse_pdfinfo_date(ln.split(':', 1)[1].strip())
+                        elif ln.startswith('CreationDate:'):
+                            cre_d = _parse_pdfinfo_date(ln.split(':', 1)[1].strip())
+                    fecha_pdf = mod_d or cre_d
+            except Exception:
+                pass
+    return {
+        'pdf_hash': h.hexdigest() if pdf_paths else '',
+        'pdf_autor': autor,
+        'fecha_pdf': fecha_pdf,
+    }
 
 
 def _match_student(candidate_text, alumnos):
@@ -277,7 +355,7 @@ def procesar_zip_en_tarea(zip_path, tarea_id):
         shutil.rmtree(tarea_storage)
     os.makedirs(tarea_storage, exist_ok=True)
 
-    _safe_extract_zip(zip_path, tarea_storage)
+    zip_timestamps = _safe_extract_zip(zip_path, tarea_storage)
 
     # Descubrir todos los PDFs recursivamente (ignorando basura de macOS)
     student_pdfs = {}  # est_id -> { 'folder': str, 'pdfs': [(rel_name, abs_path)] }
@@ -345,25 +423,50 @@ def procesar_zip_en_tarea(zip_path, tarea_id):
         pdf_summary_name = ' + '.join(pdf_names)
         total_paginas_tarea += page_counter
 
+        # Extraer fecha de subida exacta del ZIP (o respaldo desde metadatos del PDF), hash SHA-256 y autor PDF
+        pdf_abs_paths = [p_path for _, p_path in info['pdfs']]
+        zip_dts = [zip_timestamps.get(os.path.realpath(p)) for p in pdf_abs_paths if zip_timestamps.get(os.path.realpath(p))]
+        meta = _extraer_meta_pdf(pdf_abs_paths)
+        if zip_dts:
+            fecha_subida = max(zip_dts)
+            fecha_origen = 'moodle_zip'
+        elif meta['fecha_pdf']:
+            fecha_subida = meta['fecha_pdf']
+            fecha_origen = 'pdf_meta'
+        else:
+            fecha_subida = ''
+            fecha_origen = ''
+
         # Conservar calificación si ya estaba calificado; si era 'no_entrego', pasar a 'pendiente'
         cur.execute("SELECT id, estado, calificacion FROM entregas WHERE tarea_id = ? AND estudiante_id = ?", (tarea_id, est_id))
         prev = cur.fetchone()
         if prev and prev['estado'] == 'calificado':
             cur.execute("""
-                UPDATE entregas SET moodle_folder = ?, pdf_filename = ?, total_paginas = ?
+                UPDATE entregas
+                SET moodle_folder = ?, pdf_filename = ?, total_paginas = ?,
+                    fecha_subida = ?, fecha_subida_origen = ?, pdf_hash = ?, pdf_autor = ?
                 WHERE id = ?
-            """, (info['folder'], pdf_summary_name, page_counter, prev['id']))
+            """, (info['folder'], pdf_summary_name, page_counter,
+                  fecha_subida, fecha_origen, meta['pdf_hash'], meta['pdf_autor'], prev['id']))
         else:
             cur.execute("""
-                INSERT INTO entregas (tarea_id, estudiante_id, moodle_folder, pdf_filename, total_paginas, estado, calificacion)
-                VALUES (?, ?, ?, ?, ?, 'pendiente', NULL)
+                INSERT INTO entregas (
+                    tarea_id, estudiante_id, moodle_folder, pdf_filename, total_paginas,
+                    estado, calificacion, fecha_subida, fecha_subida_origen, pdf_hash, pdf_autor
+                )
+                VALUES (?, ?, ?, ?, ?, 'pendiente', NULL, ?, ?, ?, ?)
                 ON CONFLICT(tarea_id, estudiante_id) DO UPDATE SET
                     moodle_folder = excluded.moodle_folder,
                     pdf_filename = excluded.pdf_filename,
                     total_paginas = excluded.total_paginas,
                     estado = 'pendiente',
+                    fecha_subida = excluded.fecha_subida,
+                    fecha_subida_origen = excluded.fecha_subida_origen,
+                    pdf_hash = excluded.pdf_hash,
+                    pdf_autor = excluded.pdf_autor,
                     calificacion = CASE WHEN entregas.estado = 'no_entrego' THEN NULL ELSE entregas.calificacion END
-            """, (tarea_id, est_id, info['folder'], pdf_summary_name, page_counter))
+            """, (tarea_id, est_id, info['folder'], pdf_summary_name, page_counter,
+                  fecha_subida, fecha_origen, meta['pdf_hash'], meta['pdf_autor']))
 
         entregas_procesadas += 1
 
@@ -387,6 +490,58 @@ def procesar_zip_en_tarea(zip_path, tarea_id):
         'total_paginas': total_paginas_tarea,
         'no_emparejados': no_emparejados
     }
+
+
+def backfill_metadata_entregas_existentes():
+    """
+    Rellena pdf_hash, pdf_autor y fecha (desde metadatos internos del PDF si aún no tiene fecha_subida)
+    para entregas que fueron subidas antes de v2.4.0 y siguen en storage/.
+    No modifica ninguna calificación ni estado.
+    """
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT id, tarea_id, moodle_folder, pdf_filename, COALESCE(fecha_subida, '') as fecha_subida, COALESCE(pdf_hash, '') as pdf_hash
+        FROM entregas
+        WHERE total_paginas > 0 AND (pdf_hash IS NULL OR pdf_hash = '')
+    """)
+    rows = cur.fetchall()
+    updated = 0
+    for r in rows:
+        tarea_dir = os.path.join(STORAGE_DIR, f"tarea_{r['tarea_id']}")
+        folder = r['moodle_folder'] or ''
+        pdf_paths = []
+        cand_dir = os.path.join(tarea_dir, folder) if folder else tarea_dir
+        if os.path.isdir(cand_dir):
+            for root, _, files in os.walk(cand_dir):
+                for fn in sorted(files):
+                    if fn.lower().endswith('.pdf') and not fn.startswith('._'):
+                        pdf_paths.append(os.path.join(root, fn))
+        elif folder and os.path.isfile(os.path.join(tarea_dir, folder)):
+            pdf_paths.append(os.path.join(tarea_dir, folder))
+
+        if not pdf_paths:
+            continue
+
+        meta = _extraer_meta_pdf(pdf_paths)
+        fecha_sub = r['fecha_subida']
+        fecha_ori = 'moodle_zip' if fecha_sub else ''
+        if not fecha_sub and meta['fecha_pdf']:
+            fecha_sub = meta['fecha_pdf']
+            fecha_ori = 'pdf_meta'
+
+        cur.execute("""
+            UPDATE entregas
+            SET pdf_hash = ?, pdf_autor = ?,
+                fecha_subida = CASE WHEN COALESCE(fecha_subida, '') = '' THEN ? ELSE fecha_subida END,
+                fecha_subida_origen = CASE WHEN COALESCE(fecha_subida, '') = '' THEN ? ELSE fecha_subida_origen END
+            WHERE id = ?
+        """, (meta['pdf_hash'], meta['pdf_autor'], fecha_sub, fecha_ori, r['id']))
+        updated += 1
+
+    conn.commit()
+    conn.close()
+    return updated
 
 
 ASISTENCIA_PESO = {
