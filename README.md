@@ -8,11 +8,8 @@
 
 - **Exportador CSV Directo para Moodle (`📤 Exportar CSV Moodle`)**:
   - Genera archivos `.csv` en **UTF-8 separados por coma** listos para subir en *Moodle → Calificaciones → Importar → Archivo CSV*.
-  - Arma automáticamente la columna `Email` (`<matricula>@escarcega.tecnm.mx` en minúsculas, dominio configurable) y `Matricula` para emparejar el 100% de los alumnos en Moodle.
+  - Arma automáticamente la columna `Email` (`<matricula>@escarcega.tecnm.mx`, dominio configurable) y `Matricula` para emparejar el 100% de los alumnos en Moodle.
   - Permite exportar **todas las tareas de la unidad** o **una tarea específica**, incluir columnas de **observaciones/comentarios** (retroalimentación) y **escalar opcionalmente a base 100** según cómo esté configurada la actividad en Moodle.
-- **Exportador CSV de Sesiones de Asistencia para Moodle (`📤 CSV Sesiones Moodle`)**:
-  - Desde **`📅 Asistencia`**, genera un `.csv` listo para *Moodle → Asistencia (Attendance) → Importar* (`mod_attendance`) con columnas `sessiondate`, `from`, `to`, `description`, `calendarevent` (y `groups` opcional).
-  - Permite exportar **solo la unidad actual** o **todas las unidades del curso** en un solo archivo, con horario de inicio/fin configurable, delimitador `;` (predeterminado de Moodle) o `,` y formato de fecha `YYYY-MM-DD`, `DD-MM-YYYY` o `MM/DD/YYYY`.
 
 ## Novedades en v2.5
 

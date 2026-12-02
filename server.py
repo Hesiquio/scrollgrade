@@ -12,13 +12,7 @@ from urllib.parse import urlparse, parse_qs, unquote, quote
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 from db import get_connection, init_db, hash_password, verify_password, BASE_DIR
-from exportador import (
-    generar_excel_unidad,
-    convertir_xlsx_a_pdf,
-    sugerir_fechas_desde_sesiones,
-    generar_csv_moodle,
-    generar_csv_sesiones_moodle,
-)
+from exportador import generar_excel_unidad, convertir_xlsx_a_pdf, sugerir_fechas_desde_sesiones, generar_csv_moodle
 from ingest import (
     STORAGE_DIR,
     RENDERS_DIR,
@@ -251,7 +245,6 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 m_uni_moo = re.match(r'^/api/unidades/(\d+)/importar_moodle$', path)
                 m_uni_exp = re.match(r'^/api/unidades/(\d+)/exportar_excel$', path)
                 m_uni_mcsv = re.match(r'^/api/unidades/(\d+)/exportar_moodle_csv$', path)
-                m_uni_scsv = re.match(r'^/api/unidades/(\d+)/exportar_sesiones_moodle_csv$', path)
                 m_uni_atx = re.match(r'^/api/unidades/(\d+)/importar_asistencia_texto$', path)
                 m_tar_mas = re.match(r'^/api/tareas/(\d+)/calificar_masivo$', path)
                 m_ses_fal = re.match(r'^/api/sesiones/(\d+)/faltas_rapidas$', path)
@@ -267,8 +260,6 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                     self.handle_exportar_excel(int(m_uni_exp.group(1)), body)
                 elif m_uni_mcsv:
                     self.handle_exportar_moodle_csv(int(m_uni_mcsv.group(1)), body)
-                elif m_uni_scsv:
-                    self.handle_exportar_sesiones_moodle_csv(int(m_uni_scsv.group(1)), body)
                 elif m_uni_atx:
                     self.handle_import_asistencia_texto(int(m_uni_atx.group(1)), body)
                 elif m_tar_mas:
@@ -1812,39 +1803,6 @@ class CalificadorHandler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(csv_bytes)))
         self.send_header('Content-Disposition', f'attachment; filename="{out_filename}"')
         self.send_header('X-Export-Filename', quote(out_filename))
-        self.send_header('Cache-Control', 'no-store')
-        self.end_headers()
-        self.wfile.write(csv_bytes)
-
-    def handle_exportar_sesiones_moodle_csv(self, unidad_id, body):
-        hora_inicio = body.get('hora_inicio', '08:00')
-        hora_fin = body.get('hora_fin', '10:00')
-        delimitador = body.get('delimitador', ';')
-        formato_fecha = body.get('formato_fecha', 'YYYY-MM-DD')
-        incluir_calendario = bool(body.get('incluir_calendario', True))
-        grupo_moodle = body.get('grupo_moodle', '')
-        todas_unidades_curso = bool(body.get('todas_unidades_curso', False))
-
-        res = generar_csv_sesiones_moodle(
-            unidad_id=unidad_id,
-            hora_inicio=hora_inicio,
-            hora_fin=hora_fin,
-            delimitador=delimitador,
-            formato_fecha=formato_fecha,
-            incluir_calendario=incluir_calendario,
-            grupo_moodle=grupo_moodle,
-            todas_unidades_curso=todas_unidades_curso,
-        )
-        csv_bytes = res['csv_bytes']
-        out_filename = res['filename']
-
-        self.send_response(200)
-        self.send_header('Content-Type', 'text/csv; charset=utf-8')
-        self.send_header('Content-Length', str(len(csv_bytes)))
-        self.send_header('Content-Disposition', f'attachment; filename="{out_filename}"')
-        self.send_header('X-Export-Filename', quote(out_filename))
-        self.send_header('X-Export-Total', str(res['total_sesiones']))
-        self.send_header('X-Export-Skipped', str(res['sesiones_omitidas']))
         self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         self.wfile.write(csv_bytes)
