@@ -1584,6 +1584,9 @@
             <button type="button" class="btn btn-accent" onclick="openPasteAsistenciaDialog()">
               📋 Pegar Asistencia (Ctrl+V)
             </button>
+            <button type="button" class="btn btn-secondary" onclick="openExportSesionesMoodleDialog()" title="Exportar CSV de sesiones listo para Moodle -> Asistencia (Attendance) -> Importar">
+              📤 CSV Sesiones Moodle
+            </button>
             <button type="button" class="btn btn-primary" onclick="crearSesionAsistencia()">
               ➕ Nueva Sesión
             </button>
@@ -2014,6 +2017,72 @@
     <div class="dialog-footer">
       <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-export-moodle')">Cancelar</button>
       <button type="button" class="btn btn-success" id="btn-exp-moodle-csv" onclick="descargarCsvMoodle()">📥 Descargar CSV para Moodle</button>
+    </div>
+  </dialog>
+
+  <!-- MODAL NATIVO: EXPORTAR SESIONES DE ASISTENCIA A MOODLE (mod_attendance -> Importar) -->
+  <dialog id="dlg-export-sesiones-moodle" closedby="any" aria-labelledby="dlg-exp-ses-moodle-title" style="width:min(600px, 95vw);">
+    <div class="dialog-header">
+      <h1 id="dlg-exp-ses-moodle-title">📤 Exportar Sesiones a Moodle (Asistencia)</h1>
+      <button type="button" class="dialog-close-btn" onclick="closeDialog('dlg-export-sesiones-moodle')" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="dialog-body">
+      <div id="export-ses-moodle-summary" style="padding:10px 12px; border-radius:8px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.35); font-size:0.82rem; color:var(--text-main); margin-bottom:14px; line-height:1.5;"></div>
+
+      <div class="form-grid">
+        <div class="field" style="grid-column: 1 / -1;">
+          <label for="exp-ses-scope">¿Qué sesiones incluir?</label>
+          <select id="exp-ses-scope">
+            <option value="unidad">Solo las sesiones de esta unidad</option>
+            <option value="curso">Todas las unidades de este curso (en un solo CSV)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="exp-ses-from">Hora de inicio (<code>from</code>)</label>
+          <input type="time" id="exp-ses-from" value="08:00">
+        </div>
+        <div class="field">
+          <label for="exp-ses-to">Hora de fin (<code>to</code>)</label>
+          <input type="time" id="exp-ses-to" value="10:00">
+        </div>
+        <div class="field">
+          <label for="exp-ses-delim">Delimitador CSV</label>
+          <select id="exp-ses-delim">
+            <option value=";">; (Punto y coma — predeterminado de Moodle)</option>
+            <option value=",">, (Coma)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="exp-ses-datefmt">Formato de fecha (<code>sessiondate</code>)</label>
+          <select id="exp-ses-datefmt">
+            <option value="YYYY-MM-DD">YYYY-MM-DD (ej. 2026-08-24 — recomendado)</option>
+            <option value="DD-MM-YYYY">DD-MM-YYYY (ej. 24-08-2026)</option>
+            <option value="MM/DD/YYYY">MM/DD/YYYY (ej. 08/24/2026)</option>
+          </select>
+        </div>
+        <div class="field" style="grid-column: 1 / -1;">
+          <label for="exp-ses-groups">Grupo en Moodle (opcional — déjalo vacío si aplica a todo el curso)</label>
+          <input type="text" id="exp-ses-groups" placeholder="Ej. ISMA-7 (opcional)">
+        </div>
+      </div>
+
+      <div class="recalc-box" style="display:block; margin-bottom:14px;">
+        <label>
+          <input type="checkbox" id="exp-ses-cal" checked>
+          <span>Crear evento en el calendario de Moodle (<code>calendarevent = 1</code>)</span>
+        </label>
+      </div>
+
+      <div style="background:#0b1120; border:1px solid var(--border-color); border-radius:8px; padding:11px 13px; font-size:0.78rem; color:var(--text-muted); line-height:1.55;">
+        <strong style="color:var(--primary); display:block; margin-bottom:4px;">Pasos rápidos en Moodle (Asistencia → Importar):</strong>
+        1. Sube el <code>.csv</code> con <strong>Delimitador CSV: <code>;</code></strong> y <strong>Codificación: UTF-8</strong>.<br>
+        2. En la pantalla de confirmación de columnas, verifica que se enlacen <code>sessiondate</code>, <code>from</code>, <code>to</code>, <code>description</code> y <code>calendarevent</code>.<br>
+        3. Haz clic en <strong>Importar</strong>: Moodle creará todas las sesiones de golpe con sus fechas y horarios.
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-export-sesiones-moodle')">Cancelar</button>
+      <button type="button" class="btn btn-success" id="btn-exp-ses-moodle-csv" onclick="descargarCsvSesionesMoodle()">📥 Descargar CSV de Sesiones</button>
     </div>
   </dialog>
 
@@ -3595,6 +3664,100 @@
 
         closeDialog('dlg-export-moodle');
         showToast(`✓ CSV para Moodle descargado: ${filename}`, 'success');
+      } catch (e) {
+        showToast(e.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // =========================================================================
+    // MODAL EXPORTACIÓN CSV DE SESIONES DE ASISTENCIA PARA MOODLE (mod_attendance)
+    // =========================================================================
+    function openExportSesionesMoodleDialog() {
+      if (!currentUnidadId || !currentAttendanceData) {
+        showToast('Selecciona una unidad primero', 'error');
+        return;
+      }
+      const u = currentAttendanceData.unidad;
+      const nSes = (currentAttendanceData.sesiones || []).length;
+
+      document.getElementById('export-ses-moodle-summary').innerHTML = `
+        <strong>${escapeHtml(u.materia_nombre)}</strong> • Grupo <strong>${escapeHtml(u.grupo_codigo)}</strong> • <strong>${escapeHtml(u.nombre || 'Unidad ' + u.numero)}</strong><br>
+        ${nSes} sesión(es) registradas en esta unidad (también puedes exportar todas las unidades de este curso en un solo archivo)
+      `;
+
+      const scopeSel = document.getElementById('exp-ses-scope');
+      scopeSel.options[0].textContent = `Solo esta unidad (${nSes} sesiones)`;
+      scopeSel.value = nSes > 0 ? 'unidad' : 'curso';
+
+      document.getElementById('exp-ses-from').value = localStorage.getItem('scrollgrade_moodle_ses_from') || '08:00';
+      document.getElementById('exp-ses-to').value = localStorage.getItem('scrollgrade_moodle_ses_to') || '10:00';
+      document.getElementById('exp-ses-delim').value = localStorage.getItem('scrollgrade_moodle_ses_delim') || ';';
+      document.getElementById('exp-ses-datefmt').value = localStorage.getItem('scrollgrade_moodle_ses_datefmt') || 'YYYY-MM-DD';
+      document.getElementById('exp-ses-groups').value = localStorage.getItem('scrollgrade_moodle_ses_groups') || '';
+      document.getElementById('exp-ses-cal').checked = true;
+
+      openDialog('dlg-export-sesiones-moodle');
+    }
+
+    async function descargarCsvSesionesMoodle() {
+      if (!currentUnidadId) return;
+      const btn = document.getElementById('btn-exp-ses-moodle-csv');
+      const horaInicio = document.getElementById('exp-ses-from').value || '08:00';
+      const horaFin = document.getElementById('exp-ses-to').value || '10:00';
+      const delimitador = document.getElementById('exp-ses-delim').value || ';';
+      const formatoFecha = document.getElementById('exp-ses-datefmt').value || 'YYYY-MM-DD';
+      const grupoMoodle = document.getElementById('exp-ses-groups').value.trim();
+      const todasUnidades = document.getElementById('exp-ses-scope').value === 'curso';
+      const incluirCal = document.getElementById('exp-ses-cal').checked;
+
+      localStorage.setItem('scrollgrade_moodle_ses_from', horaInicio);
+      localStorage.setItem('scrollgrade_moodle_ses_to', horaFin);
+      localStorage.setItem('scrollgrade_moodle_ses_delim', delimitador);
+      localStorage.setItem('scrollgrade_moodle_ses_datefmt', formatoFecha);
+      localStorage.setItem('scrollgrade_moodle_ses_groups', grupoMoodle);
+
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/unidades/${currentUnidadId}/exportar_sesiones_moodle_csv`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            hora_inicio: horaInicio,
+            hora_fin: horaFin,
+            delimitador,
+            formato_fecha: formatoFecha,
+            incluir_calendario: incluirCal,
+            grupo_moodle: grupoMoodle,
+            todas_unidades_curso: todasUnidades
+          })
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ error: 'Error al generar el CSV de sesiones' }));
+          throw new Error(err.error || 'Error al generar el CSV de sesiones');
+        }
+
+        const blob = await res.blob();
+        const hdrName = res.headers.get('X-Export-Filename');
+        const totalSes = res.headers.get('X-Export-Total') || '';
+        const skipped = parseInt(res.headers.get('X-Export-Skipped') || '0', 10);
+        const filename = hdrName ? decodeURIComponent(hdrName) : `Moodle_Sesiones_Unidad_${currentUnidadId}.csv`;
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+
+        closeDialog('dlg-export-sesiones-moodle');
+        let msg = `✓ CSV de ${totalSes} sesiones descargado: ${filename}`;
+        if (skipped > 0) msg += ` (${skipped} sin formato de fecha omitidas)`;
+        showToast(msg, 'success');
       } catch (e) {
         showToast(e.message, 'error');
       } finally {
