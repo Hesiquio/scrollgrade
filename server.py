@@ -12,7 +12,7 @@ from urllib.parse import urlparse, parse_qs, unquote, quote
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 from db import get_connection, init_db, hash_password, verify_password, BASE_DIR
-from exportador import generar_excel_unidad, convertir_xlsx_a_pdf, sugerir_fechas_desde_sesiones
+from exportador import generar_excel_unidad, convertir_xlsx_a_pdf, sugerir_fechas_desde_sesiones, generar_csv_moodle
 from ingest import (
     STORAGE_DIR,
     RENDERS_DIR,
@@ -244,6 +244,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 m_uni_ses = re.match(r'^/api/unidades/(\d+)/sesiones$', path)
                 m_uni_moo = re.match(r'^/api/unidades/(\d+)/importar_moodle$', path)
                 m_uni_exp = re.match(r'^/api/unidades/(\d+)/exportar_excel$', path)
+                m_uni_mcsv = re.match(r'^/api/unidades/(\d+)/exportar_moodle_csv$', path)
                 m_uni_atx = re.match(r'^/api/unidades/(\d+)/importar_asistencia_texto$', path)
                 m_tar_mas = re.match(r'^/api/tareas/(\d+)/calificar_masivo$', path)
                 m_ses_fal = re.match(r'^/api/sesiones/(\d+)/faltas_rapidas$', path)
@@ -257,6 +258,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                     self.handle_importar_moodle(int(m_uni_moo.group(1)), body)
                 elif m_uni_exp:
                     self.handle_exportar_excel(int(m_uni_exp.group(1)), body)
+                elif m_uni_mcsv:
+                    self.handle_exportar_moodle_csv(int(m_uni_mcsv.group(1)), body)
                 elif m_uni_atx:
                     self.handle_import_asistencia_texto(int(m_uni_atx.group(1)), body)
                 elif m_tar_mas:
@@ -1776,6 +1779,33 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 os.remove(xlsx_path)
             if pdf_dir and os.path.isdir(pdf_dir):
                 shutil.rmtree(pdf_dir, ignore_errors=True)
+
+    def handle_exportar_moodle_csv(self, unidad_id, body):
+        tarea_id = body.get('tarea_id') or None
+        dominio_email = body.get('dominio_email', 'escarcega.tecnm.mx')
+        incluir_comentarios = bool(body.get('incluir_comentarios', True))
+        escalar_100 = bool(body.get('escalar_100', False))
+        incluir_total = bool(body.get('incluir_total', False))
+
+        res = generar_csv_moodle(
+            unidad_id=unidad_id,
+            tarea_id=tarea_id,
+            dominio_email=dominio_email,
+            incluir_comentarios=incluir_comentarios,
+            escalar_100=escalar_100,
+            incluir_total=incluir_total,
+        )
+        csv_bytes = res['csv_bytes']
+        out_filename = res['filename']
+
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/csv; charset=utf-8')
+        self.send_header('Content-Length', str(len(csv_bytes)))
+        self.send_header('Content-Disposition', f'attachment; filename="{out_filename}"')
+        self.send_header('X-Export-Filename', quote(out_filename))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(csv_bytes)
 
 
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):

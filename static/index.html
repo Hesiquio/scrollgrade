@@ -1468,7 +1468,7 @@
   <header class="topbar">
     <div class="topbar-row">
       <div class="brand-section">
-        <span class="badge-tag">ScrollGrade v2.5</span>
+        <span class="badge-tag">ScrollGrade v2.6</span>
         <button type="button" class="docente-switcher-btn" onclick="openSwitchDocenteDialog()" title="Cambiar de docente o editar perfil">
           <span>👨‍🏫 <span id="docente-name">Cargando...</span></span>
           <span class="role-pill" id="docente-rol-badge">Admin</span>
@@ -1661,7 +1661,10 @@
             <button type="button" class="btn btn-accent" onclick="openExportIsoDialog()">
               ⬇️ Generar Lista Oficial (ISO)
             </button>
-            <button type="button" class="btn btn-primary" onclick="openMoodleDialog()">
+            <button type="button" class="btn btn-primary" onclick="openExportMoodleDialog()" title="Exportar CSV listo para Moodle -> Calificaciones -> Importar -> Archivo CSV">
+              📤 Exportar CSV Moodle
+            </button>
+            <button type="button" class="btn btn-secondary" onclick="openMoodleDialog()">
               📥 Importar Examen (Moodle)
             </button>
             <button type="button" class="btn btn-secondary" onclick="copyFullSummaryTSV()">
@@ -1963,6 +1966,54 @@
     <div class="dialog-footer">
       <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-paste-asistencia')">Cancelar</button>
       <button type="button" class="btn btn-success" id="btn-save-paste-att" onclick="importarAsistenciaTexto()">📥 Importar Asistencias</button>
+    </div>
+  </dialog>
+
+  <!-- MODAL NATIVO: EXPORTAR CSV PARA MOODLE (Calificaciones -> Importar -> Archivo CSV) -->
+  <dialog id="dlg-export-moodle" closedby="any" aria-labelledby="dlg-exp-moodle-title" style="width:min(600px, 95vw);">
+    <div class="dialog-header">
+      <h1 id="dlg-exp-moodle-title">📤 Exportar Calificaciones a Moodle (.csv)</h1>
+      <button type="button" class="dialog-close-btn" onclick="closeDialog('dlg-export-moodle')" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="dialog-body">
+      <div id="export-moodle-summary" style="padding:10px 12px; border-radius:8px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.35); font-size:0.82rem; color:var(--text-main); margin-bottom:14px; line-height:1.5;"></div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label for="exp-moodle-scope">¿Qué deseas exportar?</label>
+          <select id="exp-moodle-scope"></select>
+        </div>
+        <div class="field">
+          <label for="exp-moodle-domain">Dominio de correo institucional</label>
+          <input type="text" id="exp-moodle-domain" value="escarcega.tecnm.mx" placeholder="escarcega.tecnm.mx">
+        </div>
+      </div>
+
+      <div class="recalc-box" style="display:block; margin-bottom:14px;">
+        <label style="margin-bottom:8px;">
+          <input type="checkbox" id="exp-moodle-comments" checked>
+          <span>Incluir columna de observaciones/comentarios (retroalimentación en Moodle)</span>
+        </label>
+        <label style="margin-bottom:8px;">
+          <input type="checkbox" id="exp-moodle-scale100">
+          <span>Escalar cada tarea a base 100 (actívalo si en Moodle la actividad vale 100 pts en vez de su valor parcial)</span>
+        </label>
+        <label>
+          <input type="checkbox" id="exp-moodle-total">
+          <span>Incluir también columna "Total Unidad" (solo al exportar toda la unidad)</span>
+        </label>
+      </div>
+
+      <div style="background:#0b1120; border:1px solid var(--border-color); border-radius:8px; padding:11px 13px; font-size:0.78rem; color:var(--text-muted); line-height:1.55;">
+        <strong style="color:var(--primary); display:block; margin-bottom:4px;">Pasos rápidos en Moodle (Calificaciones → Importar → Archivo CSV):</strong>
+        1. Sube el <code>.csv</code> con <strong>Codificación: UTF-8</strong> y <strong>Separador: Coma</strong>.<br>
+        2. En <em>Identificar al usuario por</em>, elige <strong>Mapear desde: <code>Email</code></strong> → <strong>Mapear a: <code>Dirección de correo</code></strong>.<br>
+        3. En <em>Mapeo de elementos</em>, enlaza cada columna de tarea con su tarea de Moodle (y opcionalmente las columnas <code>Comentarios - ...</code> con retroalimentación).
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-export-moodle')">Cancelar</button>
+      <button type="button" class="btn btn-success" id="btn-exp-moodle-csv" onclick="descargarCsvMoodle()">📥 Descargar CSV para Moodle</button>
     </div>
   </dialog>
 
@@ -3469,6 +3520,86 @@
         document.body.removeChild(ta);
         showToast(successMsg, 'success');
       });
+    }
+
+    // =========================================================================
+    // MODAL EXPORTACIÓN CSV PARA MOODLE
+    // =========================================================================
+    function openExportMoodleDialog() {
+      if (!currentUnidadId || !currentSummaryData) {
+        showToast('Selecciona una unidad con tareas primero', 'error');
+        return;
+      }
+      if (!currentSummaryData.tareas || !currentSummaryData.tareas.length) {
+        showToast('Esta unidad todavía no tiene tareas para exportar a Moodle', 'error');
+        return;
+      }
+
+      const u = currentSummaryData.unidad;
+      document.getElementById('export-moodle-summary').innerHTML = `
+        <strong>${escapeHtml(u.materia_nombre)}</strong> • Grupo <strong>${escapeHtml(u.grupo_codigo)}</strong> • <strong>${escapeHtml(u.nombre || 'Unidad ' + u.numero)}</strong><br>
+        ${currentSummaryData.alumnos.length} alumnos • ${currentSummaryData.tareas.length} actividad(es) disponibles para subir a Moodle
+      `;
+
+      const scopeSel = document.getElementById('exp-moodle-scope');
+      scopeSel.innerHTML = `<option value="">Todas las actividades de esta unidad (${currentSummaryData.tareas.length})</option>` +
+        currentSummaryData.tareas.map(t => `<option value="${t.id}">Solo: ${escapeHtml(t.titulo)} (Máx ${formatScore(t.puntos_maximos)})</option>`).join('');
+
+      const savedDom = localStorage.getItem('scrollgrade_moodle_domain') || 'escarcega.tecnm.mx';
+      document.getElementById('exp-moodle-domain').value = savedDom;
+      document.getElementById('exp-moodle-comments').checked = true;
+      document.getElementById('exp-moodle-scale100').checked = false;
+      document.getElementById('exp-moodle-total').checked = false;
+
+      openDialog('dlg-export-moodle');
+    }
+
+    async function descargarCsvMoodle() {
+      if (!currentUnidadId) return;
+      const btn = document.getElementById('btn-exp-moodle-csv');
+      const tareaIdVal = document.getElementById('exp-moodle-scope').value;
+      const dominio = document.getElementById('exp-moodle-domain').value.trim();
+      if (dominio) localStorage.setItem('scrollgrade_moodle_domain', dominio);
+
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/unidades/${currentUnidadId}/exportar_moodle_csv`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tarea_id: tareaIdVal ? parseInt(tareaIdVal, 10) : null,
+            dominio_email: dominio,
+            incluir_comentarios: document.getElementById('exp-moodle-comments').checked,
+            escalar_100: document.getElementById('exp-moodle-scale100').checked,
+            incluir_total: document.getElementById('exp-moodle-total').checked
+          })
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ error: 'Error al generar el CSV de Moodle' }));
+          throw new Error(err.error || 'Error al generar el CSV de Moodle');
+        }
+
+        const blob = await res.blob();
+        const hdrName = res.headers.get('X-Export-Filename');
+        const filename = hdrName ? decodeURIComponent(hdrName) : `Moodle_Unidad_${currentUnidadId}.csv`;
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+
+        closeDialog('dlg-export-moodle');
+        showToast(`✓ CSV para Moodle descargado: ${filename}`, 'success');
+      } catch (e) {
+        showToast(e.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
     }
 
     // =========================================================================

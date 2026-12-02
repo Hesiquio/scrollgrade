@@ -1,5 +1,7 @@
 import os
 import re
+import io
+import csv
 import shutil
 import tempfile
 import subprocess
@@ -451,3 +453,149 @@ def convertir_xlsx_a_pdf(xlsx_path):
         raise RuntimeError('No se generó el archivo PDF esperado.')
 
     return pdf_path, out_dir
+
+
+def _format_num_csv(val):
+    if val is None or val == '':
+        return ''
+    n = round(float(val), 2)
+    return str(int(n)) if n.is_integer() else f"{n:.2f}".rstrip('0').rstrip('.')
+
+
+def generar_csv_moodle(unidad_id,
+                       tarea_id=None,
+                       dominio_email='escarcega.tecnm.mx',
+                       incluir_comentarios=True,
+                       escalar_100=False,
+                       incluir_total=False):
+    """
+    Genera un archivo CSV (UTF-8, separado por comas) listo para subir en:
+    Moodle -> Calificaciones -> Importar -> Archivo CSV.
+    Incluye Email (<matricula>@<dominio>) y Matricula para mapeo directo de estudiantes,
+    más las columnas de calificación y comentarios (retroalimentación) por tarea.
+    """
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute("""
+        SELECT u.id, u.numero, u.nombre, c.grupo_id, g.codigo as grupo_codigo, m.nombre as materia_nombre,
+               COALESCE(u.asistencia_puntos, 0) as asistencia_puntos,
+               COALESCE(u.asistencia_regla, 'proporcional') as asistencia_regla
+        FROM unidades u
+        JOIN cursos c ON u.curso_id = c.id
+        JOIN grupos g ON c.grupo_id = g.id
+        JOIN materias m ON c.materia_id = m.id
+        WHERE u.id = ?
+    """, (unidad_id,))
+    u = cur.fetchone()
+    if not u:
+        conn.close()
+        raise ValueError(f"Unidad ID {unidad_id} no encontrada")
+
+    if tarea_id:
+        cur.execute(
+            "SELECT id, titulo, puntos_maximos FROM tareas WHERE id = ? AND unidad_id = ?",
+            (int(tarea_id), unidad_id)
+        )
+    else:
+        cur.execute(
+            "SELECT id, titulo, puntos_maximos FROM tareas WHERE unidad_id = ? ORDER BY id ASC",
+            (unidad_id,)
+        )
+    tareas = [dict(r) for r in cur.fetchall()]
+    if not tareas:
+        conn.close()
+        raise ValueError('No hay tareas en esta unidad para exportar a Moodle.')
+
+    cur.execute("""
+        SELECT e.id as estudiante_id, ge.numero_lista, e.matricula, e.nombre_completo
+        FROM grupo_estudiantes ge
+        JOIN estudiantes e ON ge.estudiante_id = e.id
+        WHERE ge.grupo_id = ?
+        ORDER BY ge.numero_lista ASC, e.nombre_completo ASC
+    """, (u['grupo_id'],))
+    alumnos = [dict(r) for r in cur.fetchall()]
+
+    t_ids = [t['id'] for t in tareas]
+    ph = ','.join('?' for _ in t_ids)
+    cur.execute(f"""
+        SELECT tarea_id, estudiante_id, calificacion, observaciones, estado
+        FROM entregas
+        WHERE tarea_id IN ({ph})
+    """, t_ids)
+    entregas_map = {(r['tarea_id'], r['estudiante_id']): dict(r) for r in cur.fetchall()}
+
+    # Si se solicita incluir Total Unidad, cargar sesiones de asistencia también
+    sesiones_ids = []
+    asist_map = {}
+    if incluir_total and not tarea_id:
+        cur.execute("SELECT id FROM sesiones_asistencia WHERE unidad_id = ?", (unidad_id,))
+        sesiones_ids = [r['id'] for r in cur.fetchall()]
+        if sesiones_ids:
+            ph_s = ','.join('?' for _ in sesiones_ids)
+            cur.execute(f"SELECT sesion_id, estudiante_id, estado FROM asistencias WHERE sesion_id IN ({ph_s})", sesiones_ids)
+            asist_map = {(r['sesion_id'], r['estudiante_id']): r['estado'] for r in cur.fetchall()}
+
+    conn.close()
+
+    dom = (dominio_email or '').strip().lstrip('@')
+
+    # Construir encabezados
+    headers = ['Email', 'Matricula', 'Nombre']
+    for t in tareas:
+        headers.append(t['titulo'])
+        if incluir_comentarios:
+            headers.append(f"Comentarios - {t['titulo']}")
+    if incluir_total and not tarea_id:
+        headers.append(f"Total Unidad {u['numero']}")
+
+    buf = io.StringIO(newline='')
+    writer = csv.writer(buf, delimiter=',', quoting=csv.QUOTE_MINIMAL)
+    writer.writerow(headers)
+
+    for al in alumnos:
+        mat = str(al['matricula'] or '').strip()
+        email = mat if '@' in mat else (f"{mat}@{dom}" if dom else mat)
+        row = [email, mat, al['nombre_completo']]
+
+        suma_unidad = 0.0
+        for t in tareas:
+            ent = entregas_map.get((t['id'], al['estudiante_id']))
+            calif = ent['calificacion'] if ent else None
+            obs = (ent['observaciones'] or '').strip() if ent else ''
+
+            if calif is not None:
+                suma_unidad += float(calif)
+                if escalar_100 and (t['puntos_maximos'] or 0) > 0:
+                    calif_out = round((float(calif) / float(t['puntos_maximos'])) * 100.0, 2)
+                else:
+                    calif_out = float(calif)
+                row.append(_format_num_csv(calif_out))
+            else:
+                row.append('')
+
+            if incluir_comentarios:
+                row.append(obs)
+
+        if incluir_total and not tarea_id:
+            if float(u['asistencia_puntos'] or 0) > 0 and sesiones_ids:
+                estados = [asist_map.get((sid, al['estudiante_id']), 'P') for sid in sesiones_ids]
+                st_a = calcular_puntaje_asistencia(estados, len(sesiones_ids), u['asistencia_puntos'], u['asistencia_regla'])
+                suma_unidad += st_a['puntos']
+            row.append(str(_round_half_up_int(suma_unidad)))
+
+        writer.writerow(row)
+
+    safe_grupo = re.sub(r'[^A-Za-z0-9_\-]', '_', u['grupo_codigo'] or 'Grupo')
+    if tarea_id and len(tareas) == 1:
+        safe_t = re.sub(r'[^A-Za-z0-9_\-]', '_', tareas[0]['titulo'])[:35]
+        filename = f"Moodle_{safe_grupo}_U{u['numero']}_{safe_t}.csv"
+    else:
+        filename = f"Moodle_{safe_grupo}_Unidad_{u['numero']}.csv"
+
+    return {
+        'csv_bytes': buf.getvalue().encode('utf-8'),
+        'filename': filename,
+        'total_alumnos': len(alumnos),
+        'total_tareas': len(tareas),
+    }

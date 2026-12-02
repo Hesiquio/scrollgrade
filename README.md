@@ -4,6 +4,13 @@
 
 ---
 
+## Novedades en v2.6
+
+- **Exportador CSV Directo para Moodle (`📤 Exportar CSV Moodle`)**:
+  - Genera archivos `.csv` en **UTF-8 separados por coma** listos para subir en *Moodle → Calificaciones → Importar → Archivo CSV*.
+  - Arma automáticamente la columna `Email` (`<matricula>@escarcega.tecnm.mx`, dominio configurable) y `Matricula` para emparejar el 100% de los alumnos en Moodle.
+  - Permite exportar **todas las tareas de la unidad** o **una tarea específica**, incluir columnas de **observaciones/comentarios** (retroalimentación) y **escalar opcionalmente a base 100** según cómo esté configurada la actividad en Moodle.
+
 ## Novedades en v2.5
 
 - **🎮 Modo Inmersivo "Flow Deck"** (fusión de 3 mecánicas integradas directamente sobre la revisión del PDF):
