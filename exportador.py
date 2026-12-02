@@ -555,7 +555,7 @@ def generar_csv_moodle(unidad_id,
 
     for al in alumnos:
         mat = str(al['matricula'] or '').strip()
-        email = mat if '@' in mat else (f"{mat}@{dom}" if dom else mat)
+        email = mat.lower() if '@' in mat else (f"{mat.lower()}@{dom.lower()}" if dom else mat.lower())
         row = [email, mat, al['nombre_completo']]
 
         suma_unidad = 0.0
