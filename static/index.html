@@ -1830,9 +1830,6 @@
             <button type="button" class="btn btn-primary" onclick="openExportMoodleDialog()" title="Exportar CSV listo para Moodle -> Calificaciones -> Importar -> Archivo CSV">
               📤 Exportar CSV Moodle
             </button>
-            <button type="button" class="btn btn-success" onclick="openExportSitseDialog()" title="Exportar CSV oficial de toda la materia listo para subir a SITSE">
-              🏛️ Exportar CSV SITSE
-            </button>
             <button type="button" class="btn btn-secondary" onclick="openMoodleDialog()">
               📥 Importar Examen (Moodle)
             </button>
@@ -1875,6 +1872,9 @@
             </button>
             <button type="button" class="btn btn-accent" onclick="openExportSitseDialog()" title="Generar archivo CSV con formato oficial listo para subir a SITSE">
               🏛️ Exportar CSV SITSE
+            </button>
+            <button type="button" class="btn btn-secondary" onclick="copyCourseAsistenciaSITSE()" title="Copiar la columna de porcentaje global de asistencia de cada alumno (en el orden actual de la tabla) para capturar en SITSE">
+              📅 Copiar % Asistencia
             </button>
             <button type="button" class="btn btn-secondary" onclick="copyCourseTSV()">
               📑 Copiar Tabla (Excel)
@@ -3936,8 +3936,28 @@
       const topVal = document.getElementById('course-top-n')?.value || '5';
 
       const evaluated = alumnos.map(al => {
+        let totalEquiv = 0;
+        let totalSes = 0;
+        let totalFaltas = 0;
+        let totalRetardos = 0;
+
         const scores = activeUnits.map(u => {
-          const cell = al.unidades[String(u.id)] || { total: 0, total_sd: 0, alerta_80: false, porcentaje_asistencia: 100 };
+          const cell = al.unidades[String(u.id)] || {
+            total: 0,
+            total_sd: 0,
+            alerta_80: false,
+            porcentaje_asistencia: 100,
+            asistencias_equiv: 0,
+            sesiones_total: 0,
+            faltas: 0,
+            retardos: 0
+          };
+          const sesU = Number(cell.sesiones_total || 0);
+          totalSes += sesU;
+          totalEquiv += Number(cell.asistencias_equiv || 0);
+          totalFaltas += Number(cell.faltas || 0);
+          totalRetardos += Number(cell.retardos || 0);
+
           const val = sdAsZero ? Number(cell.total_sd || 0) : Number(cell.total || 0);
           return {
             id: u.id,
@@ -3953,6 +3973,10 @@
         const aprobadas = scores.length - reprobadas.length;
         const aprobadoTodo = activeUnits.length > 0 && reprobadas.length === 0 && promedio >= COURSE_MIN_PASS;
 
+        const asistGlobalPct = totalSes > 0 ? Math.round((totalEquiv / totalSes) * 1000) / 10 : null;
+        const asistGlobalInt = totalSes > 0 ? Math.round((totalEquiv / totalSes) * 100) : null;
+        const asistGlobalAlerta80 = asistGlobalPct !== null && asistGlobalPct < 80;
+
         return {
           ...al,
           scores,
@@ -3960,6 +3984,13 @@
           reprobadas,
           aprobadas,
           aprobadoTodo,
+          asistGlobalPct,
+          asistGlobalInt,
+          asistGlobalAlerta80,
+          asistTotalEquiv: Math.round(totalEquiv * 10) / 10,
+          asistTotalSesiones: totalSes,
+          asistTotalFaltas: totalFaltas,
+          asistTotalRetardos: totalRetardos,
           rank: 1
         };
       });
@@ -4023,11 +4054,22 @@
         const maxProm = byBest[0]?.promedio ?? 0;
         const minProm = byBest[byBest.length - 1]?.promedio ?? 0;
 
+        const sumSesGrupo = evaluated.reduce((acc, a) => acc + a.asistTotalSesiones, 0);
+        const sumEquivGrupo = evaluated.reduce((acc, a) => acc + a.asistTotalEquiv, 0);
+        const sesionesPorAlumno = evaluated.length ? Math.round(sumSesGrupo / evaluated.length) : 0;
+        const asistGrupoPct = sumSesGrupo > 0 ? Math.round((sumEquivGrupo / sumSesGrupo) * 1000) / 10 : null;
+        const sdGlobalCount = evaluated.filter(a => a.asistGlobalAlerta80).length;
+
         kpiGrid.innerHTML = `
           <div class="course-kpi-card">
             <div class="course-kpi-label">Promedio del Grupo</div>
             <div class="course-kpi-val" style="color:${promGrupo >= COURSE_MIN_PASS ? '#4ade80' : '#f87171'};">${formatProm(promGrupo)}</div>
             <div class="course-kpi-sub">${activeUnits.length} unidad(es) promediadas</div>
+          </div>
+          <div class="course-kpi-card">
+            <div class="course-kpi-label">Asistencia Global</div>
+            <div class="course-kpi-val" style="color:${asistGrupoPct === null ? 'var(--text-muted)' : (asistGrupoPct >= 80 ? '#38bdf8' : '#f87171')};">${asistGrupoPct !== null ? formatProm(asistGrupoPct) + '%' : '—'}</div>
+            <div class="course-kpi-sub">${sesionesPorAlumno > 0 ? `${sesionesPorAlumno} sesiones • ${sdGlobalCount > 0 ? sdGlobalCount + ' alumno(s) <80%' : 'Todos ≥80%'}` : 'Sin sesiones registradas'}</div>
           </div>
           <div class="course-kpi-card">
             <div class="course-kpi-label">Aprobados (Todas ≥${COURSE_MIN_PASS})</div>
@@ -4129,6 +4171,7 @@
         headHtml += `<th style="text-align:center;" title="${escapeHtml(u.nombre)}">Unidad ${u.numero}</th>`;
       });
       headHtml += `
+        <th style="text-align:center;" title="Porcentaje global de asistencia de las unidades seleccionadas (para capturar en SITSE)">% Asist. Global</th>
         <th style="text-align:center;">Promedio</th>
         <th style="text-align:center;">Estatus</th>
         <th style="text-align:center; width:125px;">WhatsApp</th>
@@ -4137,7 +4180,7 @@
 
       tbody.innerHTML = '';
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="${activeUnits.length + 7}" style="text-align:center; color:var(--text-muted); padding:24px;">No hay estudiantes que coincidan con el filtro seleccionado.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${activeUnits.length + 8}" style="text-align:center; color:var(--text-muted); padding:24px;">No hay estudiantes que coincidan con el filtro seleccionado.</td></tr>`;
         return;
       }
 
@@ -4160,6 +4203,9 @@
         });
 
         const promCls = al.aprobadoTodo ? 'score-pill-pass' : (al.promedio >= COURSE_MIN_PASS ? 'score-pill-mid' : 'score-pill-fail');
+        const asistHtml = al.asistGlobalPct !== null
+          ? `<span class="score-pill ${al.asistGlobalAlerta80 ? 'score-pill-fail' : 'score-pill-pass'}" title="Exacto: ${formatProm(al.asistGlobalPct)}% (${al.asistTotalEquiv} / ${al.asistTotalSesiones} sesiones • ${al.asistTotalFaltas} falta(s), ${al.asistTotalRetardos} retardo(s))">${al.asistGlobalInt}%</span>${al.asistGlobalAlerta80 ? '<span class="sd-badge" style="margin-left:4px;" title="Asistencia global menor al 80%">SD</span>' : ''}`
+          : '<span style="color:var(--text-dim);">—</span>';
         const statusHtml = !activeUnits.length
           ? '<span style="color:var(--text-dim);">—</span>'
           : (al.aprobadoTodo
@@ -4171,6 +4217,7 @@
         const waBtnTxt = copied ? '✓ Copiado' : '💬 Copiar';
 
         cells += `
+          <td style="text-align:center;">${asistHtml}</td>
           <td style="text-align:center;"><span class="score-pill ${promCls}" style="font-size:0.88rem;">${formatProm(al.promedio)}</span></td>
           <td style="text-align:center;">${statusHtml}</td>
           <td style="text-align:center;">
@@ -4194,6 +4241,10 @@
         lines.push(`• Unidad ${s.numero}: *${s.val}* ${icon}${sdTxt}`);
       });
       lines.push('');
+      if (al.asistGlobalPct !== null) {
+        const asistIcon = al.asistGlobalAlerta80 ? '⚠️' : '📅';
+        lines.push(`${asistIcon} *Asistencia global: ${al.asistGlobalInt}%* (${al.asistTotalEquiv}/${al.asistTotalSesiones} sesiones)`);
+      }
       if (al.aprobadoTodo) {
         lines.push(`🏆 *Promedio: ${formatProm(al.promedio)}* — ✅ Aprobado`);
       } else if (al.reprobadas.length > 0) {
@@ -4282,6 +4333,27 @@
       copyText(msg, `✓ Concentrado completo (${list.length} alumnos) copiado para WhatsApp`);
     }
 
+    function copyCourseAsistenciaSITSE() {
+      const m = computeCourseMetrics();
+      if (!m || !m.evaluated.length || !m.activeUnits.length) {
+        showToast('No hay datos de asistencia para copiar', 'error');
+        return;
+      }
+      const sortMode = document.getElementById('course-sort-sel').value;
+      const list = [...m.evaluated];
+      if (sortMode === 'best') list.sort((a, b) => a.rank - b.rank);
+      else if (sortMode === 'worst') list.sort((a, b) => a.promedio - b.promedio);
+      else list.sort((a, b) => (a.numero_lista || 999) - (b.numero_lista || 999));
+
+      const hasSes = list.some(a => a.asistTotalSesiones > 0);
+      if (!hasSes) {
+        showToast('No hay sesiones de asistencia registradas en las unidades seleccionadas', 'error');
+        return;
+      }
+      const lines = list.map(al => `${al.numero_lista || ''}\t${al.matricula}\t${al.nombre_completo}\t${al.asistGlobalInt !== null ? al.asistGlobalInt : ''}`);
+      copyText(lines.join('\n'), `✓ Porcentaje global de asistencia copiado (${list.length} alumnos, orden actual)`);
+    }
+
     function copyCourseTSV() {
       const m = computeCourseMetrics();
       if (!m || !m.evaluated.length || !m.activeUnits.length) {
@@ -4294,7 +4366,7 @@
       else if (sortMode === 'worst') list.sort((a, b) => a.promedio - b.promedio);
       else list.sort((a, b) => (a.numero_lista || 999) - (b.numero_lista || 999));
 
-      const headers = ['Rank', 'No.', 'Matrícula', 'Nombre', ...m.activeUnits.map(u => `Unidad ${u.numero}`), 'Promedio', 'Estatus'];
+      const headers = ['Rank', 'No.', 'Matrícula', 'Nombre', ...m.activeUnits.map(u => `Unidad ${u.numero}`), '% Asist. Global', 'Promedio', 'Estatus'];
       const lines = [headers.join('\t')];
       list.forEach(al => {
         const estatus = al.aprobadoTodo ? 'Aprobado' : `${al.reprobadas.length} reprobada(s)`;
@@ -4304,6 +4376,7 @@
           al.matricula,
           al.nombre_completo,
           ...al.scores.map(s => s.val),
+          al.asistGlobalInt !== null ? `${al.asistGlobalInt}%` : '—',
           formatProm(al.promedio),
           estatus
         ].join('\t'));

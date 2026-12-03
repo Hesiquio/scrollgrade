@@ -1604,6 +1604,10 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                     'total_sd': total_sd,
                     'alerta_80': alerta_80,
                     'porcentaje_asistencia': asist_stats['porcentaje'],
+                    'asistencias_equiv': asist_stats['asistencias'],
+                    'sesiones_total': asist_stats['total_sesiones'],
+                    'faltas': asist_stats['faltas'],
+                    'retardos': asist_stats['retardos'],
                 }
 
             alumnos_out.append({
