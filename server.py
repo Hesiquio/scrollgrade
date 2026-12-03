@@ -6,6 +6,7 @@ import secrets
 import tempfile
 import mimetypes
 import sqlite3
+import unicodedata
 from decimal import Decimal, ROUND_HALF_UP
 from http.cookies import SimpleCookie
 from urllib.parse import urlparse, parse_qs, unquote, quote
@@ -301,6 +302,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
         try:
             m_doc = re.match(r'^/api/docentes/(\d+)$', path)
             m_mat = re.match(r'^/api/materias/(\d+)$', path)
+            m_grp_ord = re.match(r'^/api/grupos/(\d+)/estudiantes/orden$', path)
             m_grp = re.match(r'^/api/grupos/(\d+)$', path)
             m_uni_cfg = re.match(r'^/api/unidades/(\d+)/asistencia_config$', path)
             m_uni = re.match(r'^/api/unidades/(\d+)$', path)
@@ -310,6 +312,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 self.handle_update_docente(int(m_doc.group(1)), body)
             elif m_mat:
                 self.handle_update_materia(int(m_mat.group(1)), body)
+            elif m_grp_ord:
+                self.handle_reordenar_estudiantes(int(m_grp_ord.group(1)), body)
             elif m_grp:
                 self.handle_update_grupo(int(m_grp.group(1)), body)
             elif m_uni_cfg:
@@ -740,6 +744,78 @@ class CalificadorHandler(BaseHTTPRequestHandler):
         conn.commit()
         conn.close()
         self.send_json({'success': True})
+
+    def handle_reordenar_estudiantes(self, grupo_id, body):
+        """
+        Reordena los números de lista (1..N) de un grupo en grupo_estudiantes
+        sin alterar calificaciones, entregas ni asistencias.
+        Soporta:
+          - modo='alfabetico': orden alfabético en español (ignorando acentos, preservando ñ)
+          - orden_ids=[id1, id2, ...]: orden explícito definido por el docente
+        """
+        modo = (body.get('modo') or '').strip().lower()
+        orden_ids = body.get('orden_ids')
+
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT e.id, ge.numero_lista, e.matricula, e.nombre_completo
+            FROM grupo_estudiantes ge
+            JOIN estudiantes e ON ge.estudiante_id = e.id
+            WHERE ge.grupo_id = ?
+            ORDER BY ge.numero_lista ASC, e.nombre_completo ASC
+        """, (grupo_id,))
+        actuales = [dict(r) for r in cur.fetchall()]
+        if not actuales:
+            conn.close()
+            self.send_json({'success': True, 'estudiantes': []})
+            return
+
+        def _clave_alfabetica_es(nombre):
+            txt = (nombre or '').strip().upper()
+            # Preservar Ñ justo después de N en orden español antes de quitar diacríticos
+            txt = txt.replace('Ñ', 'N~')
+            nfkd = unicodedata.normalize('NFKD', txt)
+            return ''.join(ch for ch in nfkd if not unicodedata.combining(ch))
+
+        if modo == 'alfabetico':
+            ordenados = sorted(actuales, key=lambda r: (_clave_alfabetica_es(r['nombre_completo']), r['matricula'] or ''))
+            final_ids = [r['id'] for r in ordenados]
+        elif isinstance(orden_ids, list) and orden_ids:
+            valid_set = {r['id'] for r in actuales}
+            seen = set()
+            final_ids = []
+            for raw_id in orden_ids:
+                eid = int(raw_id)
+                if eid in valid_set and eid not in seen:
+                    final_ids.append(eid)
+                    seen.add(eid)
+            # Cualquier alumno no incluido queda al final en su orden previo
+            for r in actuales:
+                if r['id'] not in seen:
+                    final_ids.append(r['id'])
+        else:
+            conn.close()
+            self.send_json({'error': 'Debes indicar modo="alfabetico" o una lista orden_ids'}, status=400)
+            return
+
+        for idx, eid in enumerate(final_ids, start=1):
+            cur.execute(
+                "UPDATE grupo_estudiantes SET numero_lista = ? WHERE grupo_id = ? AND estudiante_id = ?",
+                (idx, grupo_id, eid)
+            )
+        conn.commit()
+
+        cur.execute("""
+            SELECT e.id, ge.numero_lista, e.matricula, e.nombre_completo
+            FROM grupo_estudiantes ge
+            JOIN estudiantes e ON ge.estudiante_id = e.id
+            WHERE ge.grupo_id = ?
+            ORDER BY ge.numero_lista ASC, e.nombre_completo ASC
+        """, (grupo_id,))
+        actualizados = [dict(r) for r in cur.fetchall()]
+        conn.close()
+        self.send_json({'success': True, 'grupo_id': grupo_id, 'estudiantes': actualizados})
 
     def handle_import_excel(self, grupo_id):
         data = self._read_binary_body()

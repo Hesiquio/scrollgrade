@@ -2068,6 +2068,9 @@
                   <button type="button" class="btn btn-secondary btn-sm" onclick="togglePasteBox()">
                     📋 Pegar lista (Excel / CSV)
                   </button>
+                  <button type="button" class="btn btn-accent btn-sm" onclick="reordenarGrupoAlfabetico()" title="Re-numera del 1 al N en orden alfabético sin afectar calificaciones ni asistencias">
+                    🔤 Reordenar alfabéticamente (1..N)
+                  </button>
                 </div>
 
                 <div id="grp-paste-box" style="display:none; margin-bottom:14px; background:#0b1120; padding:12px; border-radius:8px; border:1px solid var(--border-color);">
@@ -2094,10 +2097,10 @@
                   <table class="summary-table" style="font-size:0.8rem;">
                     <thead>
                       <tr>
-                        <th style="width:45px;">#</th>
+                        <th style="width:62px;" title="Escribe una posición para mover al alumno y re-numerar la lista">No.</th>
                         <th style="width:105px;">Matrícula</th>
                         <th>Nombre</th>
-                        <th style="width:65px;"></th>
+                        <th style="width:118px; text-align:right;">Orden / Quitar</th>
                       </tr>
                     </thead>
                     <tbody id="grp-estudiantes-tbody"></tbody>
@@ -5414,6 +5417,8 @@
       }
     }
 
+    let currentManageGrupoEstudiantes = [];
+
     async function selectManageGrupo(grupoId) {
       selectedManageGrupoId = grupoId;
       const grp = appInfo.grupos.find(g => g.id === grupoId);
@@ -5425,17 +5430,89 @@
       const res = await fetch(`/api/grupos/${grupoId}/estudiantes`);
       const data = await res.json();
       const ests = data.estudiantes || [];
+      currentManageGrupoEstudiantes = ests;
       document.getElementById('grp-detail-count').textContent = `${ests.length} alumnos`;
 
       const tbody = document.getElementById('grp-estudiantes-tbody');
-      tbody.innerHTML = ests.length ? ests.map(e => `
+      tbody.innerHTML = ests.length ? ests.map((e, idx) => `
         <tr>
-          <td style="font-family:var(--font-mono); color:var(--text-dim);">${e.numero_lista || ''}</td>
+          <td>
+            <input type="number" min="1" max="${ests.length}" value="${e.numero_lista || (idx + 1)}"
+              aria-label="Posición de ${escapeHtml(e.nombre_completo)}"
+              title="Cambia el número y presiona Enter para mover a esta posición"
+              style="width:48px; padding:3px 5px; font-size:0.78rem; text-align:center; font-family:var(--font-mono); background:var(--bg-main); color:var(--text-main); border:1px solid var(--border-color); border-radius:5px;"
+              onchange="moverAlumnoAPosicion(${grupoId}, ${idx}, this.value)">
+          </td>
           <td style="font-family:var(--font-mono);">${escapeHtml(e.matricula)}</td>
           <td>${escapeHtml(e.nombre_completo)}</td>
-          <td><button type="button" class="btn btn-danger btn-sm" onclick="quitarAlumnoDeGrupo(${grupoId}, ${e.id})">✕</button></td>
+          <td style="text-align:right; white-space:nowrap;">
+            <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 6px;" onclick="moverAlumnoPaso(${grupoId}, ${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="Subir una posición">↑</button>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 6px;" onclick="moverAlumnoPaso(${grupoId}, ${idx}, 1)" ${idx === ests.length - 1 ? 'disabled' : ''} title="Bajar una posición">↓</button>
+            <button type="button" class="btn btn-danger btn-sm" style="padding:3px 7px;" onclick="quitarAlumnoDeGrupo(${grupoId}, ${e.id})" title="Quitar del grupo">✕</button>
+          </td>
         </tr>
       `).join('') : '<tr><td colspan="4" style="text-align:center; color:var(--text-dim); padding:16px;">Sin alumnos aún. Importa desde Excel, pega una lista o agrega manualmente.</td></tr>';
+    }
+
+    async function guardarOrdenGrupo(grupoId, payload, okMsg) {
+      const res = await fetch(`/api/grupos/${grupoId}/estudiantes/orden`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'Error reordenando la lista', 'error');
+        return;
+      }
+      showToast(okMsg, 'success');
+      await selectManageGrupo(grupoId);
+      await refreshAll();
+      await selectManageGrupo(grupoId);
+    }
+
+    async function reordenarGrupoAlfabetico() {
+      if (!selectedManageGrupoId) return;
+      if (!confirm('¿Reordenar alfabéticamente (1..N) a todos los alumnos de este grupo?\n\nTodas sus calificaciones, tareas y asistencias se conservarán intactas.')) return;
+      await guardarOrdenGrupo(
+        selectedManageGrupoId,
+        { modo: 'alfabetico' },
+        '✓ Lista reordenada alfabéticamente (1..N) sin afectar calificaciones ni asistencias'
+      );
+    }
+
+    async function moverAlumnoPaso(grupoId, idx, delta) {
+      const list = [...currentManageGrupoEstudiantes];
+      const target = idx + delta;
+      if (target < 0 || target >= list.length) return;
+      const [item] = list.splice(idx, 1);
+      list.splice(target, 0, item);
+      await guardarOrdenGrupo(
+        grupoId,
+        { orden_ids: list.map(e => e.id) },
+        `✓ ${item.nombre_completo} movido al #${target + 1}`
+      );
+    }
+
+    async function moverAlumnoAPosicion(grupoId, idx, rawPos) {
+      const list = [...currentManageGrupoEstudiantes];
+      let target = parseInt(rawPos, 10) - 1;
+      if (Number.isNaN(target)) {
+        await selectManageGrupo(grupoId);
+        return;
+      }
+      target = Math.max(0, Math.min(list.length - 1, target));
+      if (target === idx) {
+        await selectManageGrupo(grupoId);
+        return;
+      }
+      const [item] = list.splice(idx, 1);
+      list.splice(target, 0, item);
+      await guardarOrdenGrupo(
+        grupoId,
+        { orden_ids: list.map(e => e.id) },
+        `✓ ${item.nombre_completo} movido al #${target + 1} (lista re-numerada)`
+      );
     }
 
     function togglePasteBox() {
