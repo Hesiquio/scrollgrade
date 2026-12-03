@@ -1897,9 +1897,10 @@
             <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-muted);">
               Orden tabla:
               <select id="course-sort-sel" onchange="renderCourseConcentrado()" style="background:var(--bg-main); color:var(--text-main); border:1px solid var(--border-color); border-radius:6px; padding:4px 8px; font-size:0.78rem;">
+                <option value="alpha" selected>🔤 Alfabético (A → Z)</option>
+                <option value="lista">📋 Lista oficial</option>
                 <option value="best">🏆 Mejores primero</option>
                 <option value="worst">⚠️ Peores primero</option>
-                <option value="lista">📋 Lista oficial</option>
               </select>
             </label>
             <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-muted);">
@@ -4147,17 +4148,7 @@
         rows = rows.filter(a => worstIds.has(a.estudiante_id));
       }
 
-      if (sortMode === 'best') {
-        rows.sort((a, b) => a.rank - b.rank);
-      } else if (sortMode === 'worst') {
-        rows.sort((a, b) => {
-          if (a.promedio !== b.promedio) return a.promedio - b.promedio;
-          if (b.reprobadas.length !== a.reprobadas.length) return b.reprobadas.length - a.reprobadas.length;
-          return (a.nombre_completo || '').localeCompare(b.nombre_completo || '');
-        });
-      } else {
-        rows.sort((a, b) => (a.numero_lista || 999) - (b.numero_lista || 999));
-      }
+      sortCourseList(rows, sortMode);
 
       const thead = document.getElementById('course-table-head');
       const tbody = document.getElementById('course-table-body');
@@ -4317,6 +4308,24 @@
       copyText(msg, `✓ Lista de menor desempeño (${m.topWorst.length}) copiada para WhatsApp`);
     }
 
+    function sortCourseList(list, sortMode) {
+      if (sortMode === 'best') {
+        list.sort((a, b) => a.rank - b.rank);
+      } else if (sortMode === 'worst') {
+        list.sort((a, b) => {
+          if (a.promedio !== b.promedio) return a.promedio - b.promedio;
+          if (b.reprobadas.length !== a.reprobadas.length) return b.reprobadas.length - a.reprobadas.length;
+          return (a.nombre_completo || '').localeCompare(b.nombre_completo || '', 'es', { sensitivity: 'base' });
+        });
+      } else if (sortMode === 'lista') {
+        list.sort((a, b) => (a.numero_lista || 999) - (b.numero_lista || 999));
+      } else {
+        // 'alpha': orden alfabético A -> Z en español (ignorando acentos)
+        list.sort((a, b) => (a.nombre_completo || '').localeCompare(b.nombre_completo || '', 'es', { sensitivity: 'base' }));
+      }
+      return list;
+    }
+
     function copyCourseAllWA() {
       const m = computeCourseMetrics();
       if (!m || !m.evaluated.length || !m.activeUnits.length) {
@@ -4324,10 +4333,7 @@
         return;
       }
       const sortMode = document.getElementById('course-sort-sel').value;
-      const list = [...m.evaluated];
-      if (sortMode === 'best') list.sort((a, b) => a.rank - b.rank);
-      else if (sortMode === 'worst') list.sort((a, b) => a.promedio - b.promedio);
-      else list.sort((a, b) => (a.numero_lista || 999) - (b.numero_lista || 999));
+      const list = sortCourseList([...m.evaluated], sortMode);
 
       const msg = buildGroupWALines(list, `📊 *CONCENTRADO DE CALIFICACIONES*`, m.curso, sortMode === 'best');
       copyText(msg, `✓ Concentrado completo (${list.length} alumnos) copiado para WhatsApp`);
@@ -4340,18 +4346,16 @@
         return;
       }
       const sortMode = document.getElementById('course-sort-sel').value;
-      const list = [...m.evaluated];
-      if (sortMode === 'best') list.sort((a, b) => a.rank - b.rank);
-      else if (sortMode === 'worst') list.sort((a, b) => a.promedio - b.promedio);
-      else list.sort((a, b) => (a.numero_lista || 999) - (b.numero_lista || 999));
+      const list = sortCourseList([...m.evaluated], sortMode);
 
       const hasSes = list.some(a => a.asistTotalSesiones > 0);
       if (!hasSes) {
         showToast('No hay sesiones de asistencia registradas en las unidades seleccionadas', 'error');
         return;
       }
+      const sortLabel = { alpha: 'orden alfabético A→Z', lista: 'lista oficial', best: 'mejores primero', worst: 'peores primero' }[sortMode] || 'orden actual';
       const lines = list.map(al => `${al.numero_lista || ''}\t${al.matricula}\t${al.nombre_completo}\t${al.asistGlobalInt !== null ? al.asistGlobalInt : ''}`);
-      copyText(lines.join('\n'), `✓ Porcentaje global de asistencia copiado (${list.length} alumnos, orden actual)`);
+      copyText(lines.join('\n'), `✓ % de asistencia copiado (${list.length} alumnos • ${sortLabel})`);
     }
 
     function copyCourseTSV() {
@@ -4361,10 +4365,7 @@
         return;
       }
       const sortMode = document.getElementById('course-sort-sel').value;
-      const list = [...m.evaluated];
-      if (sortMode === 'best') list.sort((a, b) => a.rank - b.rank);
-      else if (sortMode === 'worst') list.sort((a, b) => a.promedio - b.promedio);
-      else list.sort((a, b) => (a.numero_lista || 999) - (b.numero_lista || 999));
+      const list = sortCourseList([...m.evaluated], sortMode);
 
       const headers = ['Rank', 'No.', 'Matrícula', 'Nombre', ...m.activeUnits.map(u => `Unidad ${u.numero}`), '% Asist. Global', 'Promedio', 'Estatus'];
       const lines = [headers.join('\t')];
