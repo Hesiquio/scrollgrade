@@ -12,7 +12,13 @@ from urllib.parse import urlparse, parse_qs, unquote, quote
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 from db import get_connection, init_db, hash_password, verify_password, BASE_DIR
-from exportador import generar_excel_unidad, convertir_xlsx_a_pdf, sugerir_fechas_desde_sesiones, generar_csv_moodle
+from exportador import (
+    generar_excel_unidad,
+    convertir_xlsx_a_pdf,
+    sugerir_fechas_desde_sesiones,
+    generar_csv_moodle,
+    generar_csv_sitse,
+)
 from ingest import (
     STORAGE_DIR,
     RENDERS_DIR,
@@ -249,6 +255,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 m_uni_moo = re.match(r'^/api/unidades/(\d+)/importar_moodle$', path)
                 m_uni_exp = re.match(r'^/api/unidades/(\d+)/exportar_excel$', path)
                 m_uni_mcsv = re.match(r'^/api/unidades/(\d+)/exportar_moodle_csv$', path)
+                m_cur_sitse = re.match(r'^/api/cursos/(\d+)/exportar_sitse_csv$', path)
                 m_uni_atx = re.match(r'^/api/unidades/(\d+)/importar_asistencia_texto$', path)
                 m_tar_mas = re.match(r'^/api/tareas/(\d+)/calificar_masivo$', path)
                 m_ses_fal = re.match(r'^/api/sesiones/(\d+)/faltas_rapidas$', path)
@@ -264,6 +271,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                     self.handle_exportar_excel(int(m_uni_exp.group(1)), body)
                 elif m_uni_mcsv:
                     self.handle_exportar_moodle_csv(int(m_uni_mcsv.group(1)), body)
+                elif m_cur_sitse:
+                    self.handle_exportar_sitse_csv(int(m_cur_sitse.group(1)), body)
                 elif m_uni_atx:
                     self.handle_import_asistencia_texto(int(m_uni_atx.group(1)), body)
                 elif m_tar_mas:
@@ -1962,6 +1971,51 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             escalar_100=escalar_100,
             incluir_total=incluir_total,
         )
+        csv_bytes = res['csv_bytes']
+        out_filename = res['filename']
+
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/csv; charset=utf-8')
+        self.send_header('Content-Length', str(len(csv_bytes)))
+        self.send_header('Content-Disposition', f'attachment; filename="{out_filename}"')
+        self.send_header('X-Export-Filename', quote(out_filename))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(csv_bytes)
+
+    def handle_exportar_sitse_csv(self, curso_id, body):
+        clave = body.get('clave')
+        materia = body.get('materia')
+        grupo = body.get('grupo')
+        total_unidades = body.get('total_unidades')
+        primera_oport = body.get('primera_oport', 'SI')
+        sd_como_cero = bool(body.get('sd_como_cero', False))
+        limitar_100 = bool(body.get('limitar_100', True))
+        preview_only = bool(body.get('preview', False))
+
+        res = generar_csv_sitse(
+            curso_id=curso_id,
+            clave=clave,
+            materia=materia,
+            grupo=grupo,
+            total_unidades=total_unidades,
+            primera_oport=primera_oport,
+            sd_como_cero=sd_como_cero,
+            limitar_100=limitar_100,
+        )
+
+        if preview_only:
+            lines = res['csv_bytes'].decode('utf-8').splitlines()
+            self.send_json({
+                'success': True,
+                'filename': res['filename'],
+                'total_alumnos': res['total_alumnos'],
+                'total_unidades': res['total_unidades'],
+                'preview_lines': lines[:10],
+                'total_lines': len(lines),
+            })
+            return
+
         csv_bytes = res['csv_bytes']
         out_filename = res['filename']
 

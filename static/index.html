@@ -1830,6 +1830,9 @@
             <button type="button" class="btn btn-primary" onclick="openExportMoodleDialog()" title="Exportar CSV listo para Moodle -> Calificaciones -> Importar -> Archivo CSV">
               📤 Exportar CSV Moodle
             </button>
+            <button type="button" class="btn btn-success" onclick="openExportSitseDialog()" title="Exportar CSV oficial de toda la materia listo para subir a SITSE">
+              🏛️ Exportar CSV SITSE
+            </button>
             <button type="button" class="btn btn-secondary" onclick="openMoodleDialog()">
               📥 Importar Examen (Moodle)
             </button>
@@ -1869,6 +1872,9 @@
             </button>
             <button type="button" class="btn btn-primary" onclick="copyCourseAllWA()">
               💬 Copiar Lista Completa (WA)
+            </button>
+            <button type="button" class="btn btn-accent" onclick="openExportSitseDialog()" title="Generar archivo CSV con formato oficial listo para subir a SITSE">
+              🏛️ Exportar CSV SITSE
             </button>
             <button type="button" class="btn btn-secondary" onclick="copyCourseTSV()">
               📑 Copiar Tabla (Excel)
@@ -2269,6 +2275,64 @@
     <div class="dialog-footer">
       <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-export-moodle')">Cancelar</button>
       <button type="button" class="btn btn-success" id="btn-exp-moodle-csv" onclick="descargarCsvMoodle()">📥 Descargar CSV para Moodle</button>
+    </div>
+  </dialog>
+
+  <!-- MODAL NATIVO: EXPORTAR CSV PARA SITSE (TecNM / ITSE) -->
+  <dialog id="dlg-export-sitse" closedby="any" aria-labelledby="dlg-exp-sitse-title" style="width:min(660px, 95vw);">
+    <div class="dialog-header">
+      <h1 id="dlg-exp-sitse-title">🏛️ Exportar Calificaciones para SITSE (.csv)</h1>
+      <button type="button" class="dialog-close-btn" onclick="closeDialog('dlg-export-sitse')" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="dialog-body">
+      <div id="export-sitse-summary" style="padding:10px 12px; border-radius:8px; background:rgba(34,197,94,0.08); border:1px solid rgba(34,197,94,0.35); font-size:0.82rem; color:var(--text-main); margin-bottom:14px; line-height:1.5;"></div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label for="exp-sitse-clave">CLAVE de Materia</label>
+          <input type="text" id="exp-sitse-clave" placeholder="Ej. SCC-1019" oninput="scheduleSitsePreview()">
+        </div>
+        <div class="field">
+          <label for="exp-sitse-grupo">GRUPO</label>
+          <input type="text" id="exp-sitse-grupo" placeholder="Ej. ISMA-7" oninput="scheduleSitsePreview()">
+        </div>
+        <div class="field" style="grid-column: 1 / -1;">
+          <label for="exp-sitse-materia">MATERIA (se exporta en MAYÚSCULAS)</label>
+          <input type="text" id="exp-sitse-materia" placeholder="Ej. PROGRAMACIÓN LÓGICA Y FUNCIONAL" oninput="scheduleSitsePreview()">
+        </div>
+        <div class="field">
+          <label for="exp-sitse-unidades">Total de unidades en SITSE</label>
+          <input type="number" id="exp-sitse-unidades" min="1" max="20" step="1" value="4" oninput="scheduleSitsePreview()">
+        </div>
+        <div class="field">
+          <label for="exp-sitse-oport">Primera Oportunidad</label>
+          <select id="exp-sitse-oport" onchange="scheduleSitsePreview()">
+            <option value="SI" selected>SI (Ordinario / Primera oportunidad)</option>
+            <option value="NO">NO (Segunda oportunidad)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="recalc-box" style="display:block; margin-bottom:14px;">
+        <label style="margin-bottom:8px;">
+          <input type="checkbox" id="exp-sitse-sdzero" onchange="scheduleSitsePreview()">
+          <span>Asignar <strong>0</strong> en unidades donde el alumno tiene <strong>SD (&lt;80% asistencia)</strong></span>
+        </label>
+        <label>
+          <input type="checkbox" id="exp-sitse-cap100" checked onchange="scheduleSitsePreview()">
+          <span>Limitar calificación máxima de cada unidad a 100</span>
+        </label>
+      </div>
+
+      <div style="margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:0.76rem; font-weight:700; color:var(--primary); text-transform:uppercase; letter-spacing:0.04em;">Vista previa exacta del CSV para SITSE</span>
+        <span id="exp-sitse-preview-meta" style="font-size:0.74rem; color:var(--text-muted);"></span>
+      </div>
+      <pre id="exp-sitse-preview" style="background:#0b1120; border:1px solid var(--border-color); border-radius:8px; padding:10px 12px; font-size:0.74rem; color:#cbd5e1; overflow-x:auto; max-height:190px; line-height:1.45; margin:0; font-family:ui-monospace, SFMono-Regular, Menlo, monospace;">Cargando vista previa...</pre>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-export-sitse')">Cancelar</button>
+      <button type="button" class="btn btn-success" id="btn-exp-sitse-csv" onclick="descargarCsvSitse()">📥 Descargar CSV para SITSE</button>
     </div>
   </dialog>
 
@@ -4320,6 +4384,137 @@
 
         closeDialog('dlg-export-moodle');
         showToast(`✓ CSV para Moodle descargado: ${filename}`, 'success');
+      } catch (e) {
+        showToast(e.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // =========================================================================
+    // MODAL EXPORTACIÓN CSV PARA SITSE (TecNM / ITSE)
+    // =========================================================================
+    let sitsePreviewTimer = null;
+
+    function openExportSitseDialog() {
+      if (!currentCursoId || !appInfo) {
+        showToast('Selecciona una materia y grupo primero', 'error');
+        return;
+      }
+      const curso = (appInfo.cursos || []).find(c => c.id === currentCursoId);
+      if (!curso) {
+        showToast('Curso no encontrado', 'error');
+        return;
+      }
+      const unidadesCurso = (appInfo.unidades || []).filter(u => u.curso_id === currentCursoId);
+      const maxUnidadNum = unidadesCurso.reduce((mx, u) => Math.max(mx, Number(u.numero) || 1), 1);
+
+      document.getElementById('export-sitse-summary').innerHTML = `
+        <strong>${escapeHtml(curso.materia_nombre)}</strong> • Grupo <strong>${escapeHtml(curso.grupo_codigo)}</strong>${curso.periodo ? ' • ' + escapeHtml(curso.periodo) : ''}<br>
+        ${curso.total_alumnos || 0} alumno(s) • ${unidadesCurso.length} unidad(es) en ScrollGrade • Formato idéntico a SITSE (UTF-8, coma, enteros redondeados, saltos Windows)
+      `;
+
+      document.getElementById('exp-sitse-clave').value = (curso.materia_codigo || '').toUpperCase();
+      document.getElementById('exp-sitse-grupo').value = (curso.grupo_codigo || '').toUpperCase();
+      document.getElementById('exp-sitse-materia').value = (curso.materia_nombre || '').toUpperCase();
+      document.getElementById('exp-sitse-unidades').value = maxUnidadNum;
+      document.getElementById('exp-sitse-oport').value = 'SI';
+      document.getElementById('exp-sitse-sdzero').checked = false;
+      document.getElementById('exp-sitse-cap100').checked = true;
+
+      openDialog('dlg-export-sitse');
+      refreshSitsePreview();
+    }
+
+    function scheduleSitsePreview() {
+      clearTimeout(sitsePreviewTimer);
+      sitsePreviewTimer = setTimeout(refreshSitsePreview, 180);
+    }
+
+    function _getSitsePayload(preview) {
+      return {
+        clave: document.getElementById('exp-sitse-clave').value.trim(),
+        materia: document.getElementById('exp-sitse-materia').value.trim(),
+        grupo: document.getElementById('exp-sitse-grupo').value.trim(),
+        total_unidades: parseInt(document.getElementById('exp-sitse-unidades').value, 10) || 1,
+        primera_oport: document.getElementById('exp-sitse-oport').value || 'SI',
+        sd_como_cero: document.getElementById('exp-sitse-sdzero').checked,
+        limitar_100: document.getElementById('exp-sitse-cap100').checked,
+        preview: !!preview
+      };
+    }
+
+    async function refreshSitsePreview() {
+      if (!currentCursoId) return;
+      const pre = document.getElementById('exp-sitse-preview');
+      const meta = document.getElementById('exp-sitse-preview-meta');
+      const payload = _getSitsePayload(true);
+      if (!payload.clave || !payload.materia || !payload.grupo) {
+        pre.textContent = 'Completa CLAVE, MATERIA y GRUPO para generar la vista previa...';
+        meta.textContent = '';
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/cursos/${currentCursoId}/exportar_sitse_csv`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          pre.textContent = `⚠️ ${data.error || 'No se pudo generar vista previa'}`;
+          meta.textContent = '';
+          return;
+        }
+        const suffix = data.total_lines > data.preview_lines.length
+          ? `\n... (+${data.total_lines - data.preview_lines.length} alumnos más)`
+          : '';
+        pre.textContent = data.preview_lines.join('\n') + suffix;
+        meta.textContent = `${data.total_alumnos} alumnos • ${data.total_unidades} unidad(es)`;
+      } catch (e) {
+        pre.textContent = `⚠️ ${e.message}`;
+        meta.textContent = '';
+      }
+    }
+
+    async function descargarCsvSitse() {
+      if (!currentCursoId) return;
+      const btn = document.getElementById('btn-exp-sitse-csv');
+      const payload = _getSitsePayload(false);
+      if (!payload.clave || !payload.materia || !payload.grupo) {
+        showToast('CLAVE, MATERIA y GRUPO son obligatorios para SITSE', 'error');
+        return;
+      }
+
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/cursos/${currentCursoId}/exportar_sitse_csv`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ error: 'Error al generar el CSV para SITSE' }));
+          throw new Error(err.error || 'Error al generar el CSV para SITSE');
+        }
+
+        const blob = await res.blob();
+        const hdrName = res.headers.get('X-Export-Filename');
+        const filename = hdrName ? decodeURIComponent(hdrName) : 'SITSE_Calificaciones_Listo.csv';
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+
+        closeDialog('dlg-export-sitse');
+        showToast(`✓ CSV para SITSE descargado: ${filename}`, 'success');
       } catch (e) {
         showToast(e.message, 'error');
       } finally {

@@ -6,6 +6,10 @@
 
 ## Novedades en v2.7
 
+- **Exportador Directo CSV para SITSE (`🏛️ Exportar CSV SITSE`)**:
+  - Genera el archivo `.csv` oficial compatible con el sistema **SITSE** (TecNM / ITSE) directo desde ScrollGrade — sin pasar por Moodle ni usar un convertidor externo (`CLAVE`, `MATERIA`, `GRUPO`, `Matricula,Nombre,Primera Oport,Unidad 1..N`, UTF-8, coma, enteros redondeados y saltos CRLF de Windows).
+  - Prellena automáticamente `CLAVE`, `MATERIA`, `GRUPO` y total de unidades desde el curso actual, incluye **vista previa exacta en vivo** del CSV antes de descargar, opción de **Primera/Segunda Oportunidad (`SI`/`NO`)**, relleno automático con `0` de unidades faltantes y opción **`SD (<80%) = 0`**.
+  - Disponible tanto en **`🏆 Concentrado`** como en **`📊 Resumen Unidad`**.
 - **Concentrado Final de Materia (`🏆 Concentrado`) — Mejores, Peores y Copiado para WhatsApp**:
   - Nueva pestaña a nivel de materia completa que reúne **solo la calificación total de cada unidad** (`Unidad 1, Unidad 2, ...`) junto con el **Promedio General** y el estatus (`✅ Aprobado` o `⚠️ N reprob.`).
   - Panel doble destacado con **🏆 Mejores Estudiantes** y **⚠️ Menor Desempeño / En Riesgo** (`Top 3`, `Top 5`, `Top 10` o `Todos en riesgo < 70`), además de tarjetas KPI del grupo y selección rápida de qué unidades incluir (excluyendo automáticamente unidades vacías).

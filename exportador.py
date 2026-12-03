@@ -599,3 +599,206 @@ def generar_csv_moodle(unidad_id,
         'total_alumnos': len(alumnos),
         'total_tareas': len(tareas),
     }
+
+
+def generar_csv_sitse(curso_id,
+                      clave=None,
+                      materia=None,
+                      grupo=None,
+                      total_unidades=None,
+                      primera_oport='SI',
+                      sd_como_cero=False,
+                      limitar_100=True):
+    """
+    Genera un archivo CSV (UTF-8, coma, saltos CRLF de Windows, sin comillas innecesarias)
+    100% compatible con el formato oficial de carga de calificaciones del sistema SITSE (TecNM/ITSE),
+    equivalente al generado por convertidor_sitse_calificaciones:
+      CLAVE,<CLAVE>
+      MATERIA,<MATERIA>
+      GRUPO,<GRUPO>
+      Matricula,Nombre,Primera Oport,Unidad 1,Unidad 2,...,Unidad N
+      <matricula>,<APELLIDOS NOMBRE>,SI,<u1>,<u2>,...,<uN>
+    """
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute("""
+        SELECT c.id, c.grupo_id, c.materia_id,
+               COALESCE(c.periodo, g.periodo, '') as periodo,
+               g.codigo as grupo_codigo,
+               m.codigo as materia_codigo,
+               m.nombre as materia_nombre
+        FROM cursos c
+        JOIN grupos g ON c.grupo_id = g.id
+        JOIN materias m ON c.materia_id = m.id
+        WHERE c.id = ?
+    """, (curso_id,))
+    curso = cur.fetchone()
+    if not curso:
+        conn.close()
+        raise ValueError(f"Curso ID {curso_id} no encontrado")
+
+    cur.execute("""
+        SELECT id, numero, nombre,
+               COALESCE(asistencia_puntos, 0) as asistencia_puntos,
+               COALESCE(asistencia_regla, 'proporcional') as asistencia_regla
+        FROM unidades
+        WHERE curso_id = ?
+        ORDER BY numero ASC, id ASC
+    """, (curso_id,))
+    unidades = [dict(r) for r in cur.fetchall()]
+
+    cur.execute("""
+        SELECT e.id as estudiante_id, ge.numero_lista, e.matricula, e.nombre_completo
+        FROM grupo_estudiantes ge
+        JOIN estudiantes e ON ge.estudiante_id = e.id
+        WHERE ge.grupo_id = ?
+        ORDER BY ge.numero_lista ASC, e.nombre_completo ASC
+    """, (curso['grupo_id'],))
+    alumnos = [dict(r) for r in cur.fetchall()]
+
+    if not alumnos:
+        conn.close()
+        raise ValueError('No hay alumnos registrados en este grupo para exportar a SITSE.')
+
+    u_ids = [u['id'] for u in unidades]
+    tareas_por_u = {uid: [] for uid in u_ids}
+    entregas_map = {}
+    sesiones_por_u = {uid: [] for uid in u_ids}
+    asist_map = {}
+
+    if u_ids:
+        ph_u = ','.join('?' for _ in u_ids)
+        cur.execute(
+            f"SELECT id, unidad_id, puntos_maximos FROM tareas WHERE unidad_id IN ({ph_u}) ORDER BY id ASC",
+            u_ids
+        )
+        all_tareas = [dict(t) for t in cur.fetchall()]
+        for t in all_tareas:
+            tareas_por_u[t['unidad_id']].append(t)
+
+        if all_tareas:
+            t_ids = [t['id'] for t in all_tareas]
+            ph_t = ','.join('?' for _ in t_ids)
+            cur.execute(
+                f"SELECT tarea_id, estudiante_id, calificacion FROM entregas WHERE tarea_id IN ({ph_t})",
+                t_ids
+            )
+            for row in cur.fetchall():
+                if row['calificacion'] is not None:
+                    entregas_map[(row['tarea_id'], row['estudiante_id'])] = float(row['calificacion'])
+
+        cur.execute(
+            f"SELECT id, unidad_id FROM sesiones_asistencia WHERE unidad_id IN ({ph_u}) ORDER BY orden ASC, id ASC",
+            u_ids
+        )
+        all_ses = [dict(s) for s in cur.fetchall()]
+        for s in all_ses:
+            sesiones_por_u[s['unidad_id']].append(s['id'])
+
+        if all_ses:
+            s_ids = [s['id'] for s in all_ses]
+            ph_s = ','.join('?' for _ in s_ids)
+            cur.execute(
+                f"SELECT sesion_id, estudiante_id, estado FROM asistencias WHERE sesion_id IN ({ph_s})",
+                s_ids
+            )
+            for row in cur.fetchall():
+                asist_map[(row['sesion_id'], row['estudiante_id'])] = row['estado']
+
+    conn.close()
+
+    clave_out = (clave if clave is not None else (curso['materia_codigo'] or '')).strip().upper()
+    materia_out = (materia if materia is not None else (curso['materia_nombre'] or '')).strip().upper()
+    grupo_out = (grupo if grupo is not None else (curso['grupo_codigo'] or '')).strip().upper()
+
+    if not clave_out:
+        raise ValueError('Captura la CLAVE de la materia para el encabezado de SITSE (ej. SCC-1019).')
+    if not materia_out:
+        raise ValueError('Captura el nombre de la MATERIA para el encabezado de SITSE.')
+    if not grupo_out:
+        raise ValueError('Captura el GRUPO para el encabezado de SITSE.')
+
+    prim_oport = 'NO' if str(primera_oport or 'SI').strip().upper() == 'NO' else 'SI'
+
+    # Mapear unidades por su número oficial (Unidad 1..N)
+    unidad_por_num = {}
+    for u in unidades:
+        num = int(u['numero'])
+        if num not in unidad_por_num:
+            unidad_por_num[num] = u
+
+    max_num_bd = max(unidad_por_num.keys(), default=1)
+    if total_unidades is not None and str(total_unidades).strip() != '':
+        n_unidades = int(total_unidades)
+        if n_unidades < 1 or n_unidades > 20:
+            raise ValueError('El número de unidades para SITSE debe estar entre 1 y 20.')
+    else:
+        n_unidades = max_num_bd
+
+    def _clean_field(txt):
+        # Evita comas en campos de texto para mantener formato plano sin comillas (quoted: false)
+        return re.sub(r'\s+', ' ', str(txt or '').replace(',', ' ')).strip()
+
+    filas_salida = [
+        ['CLAVE', _clean_field(clave_out)],
+        ['MATERIA', _clean_field(materia_out)],
+        ['GRUPO', _clean_field(grupo_out)],
+        ['Matricula', 'Nombre', 'Primera Oport', *[f'Unidad {i}' for i in range(1, n_unidades + 1)]],
+    ]
+
+    for al in alumnos:
+        est_id = al['estudiante_id']
+        mat = _clean_field(al['matricula'])
+        nombre = _clean_field(al['nombre_completo']).upper()
+        fila = [mat, nombre, prim_oport]
+
+        for u_num in range(1, n_unidades + 1):
+            u = unidad_por_num.get(u_num)
+            if not u:
+                fila.append('0')
+                continue
+
+            uid = u['id']
+            t_list = tareas_por_u[uid]
+            s_list = sesiones_por_u[uid]
+            asist_pts = float(u['asistencia_puntos'] or 0.0)
+            asist_regla = u['asistencia_regla'] or 'proporcional'
+
+            suma = 0.0
+            for t in t_list:
+                val = entregas_map.get((t['id'], est_id))
+                if val is not None:
+                    suma += val
+
+            estados_al = [asist_map.get((sid, est_id), 'P') for sid in s_list]
+            asist_stats = calcular_puntaje_asistencia(estados_al, len(s_list), asist_pts, asist_regla)
+            if asist_pts > 0 and len(s_list) > 0:
+                suma += asist_stats['puntos']
+
+            nota_final = _round_half_up_int(suma)
+            if sd_como_cero and len(s_list) > 0 and asist_stats['alerta_80']:
+                nota_final = 0
+            if limitar_100 and nota_final > 100:
+                nota_final = 100
+            if nota_final < 0:
+                nota_final = 0
+
+            fila.append(str(nota_final))
+
+        filas_salida.append(fila)
+
+    buf = io.StringIO(newline='')
+    writer = csv.writer(buf, delimiter=',', lineterminator='\r\n', quoting=csv.QUOTE_MINIMAL)
+    writer.writerows(filas_salida)
+
+    safe_grupo = re.sub(r'[^A-Za-z0-9_\-]', '_', grupo_out)
+    safe_clave = re.sub(r'[^A-Za-z0-9_\-]', '_', clave_out)
+    filename = f"SITSE_Calificaciones_{safe_grupo}_{safe_clave}.csv"
+
+    return {
+        'csv_bytes': buf.getvalue().encode('utf-8'),
+        'filename': filename,
+        'total_alumnos': len(alumnos),
+        'total_unidades': n_unidades,
+    }
