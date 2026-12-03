@@ -6,6 +6,8 @@ import shutil
 import tempfile
 import subprocess
 import unicodedata
+import zipfile
+import xml.etree.ElementTree as ET
 from copy import copy
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
@@ -1076,9 +1078,10 @@ def generar_asistencia_sitse(curso_id,
 
     out_xlsx = io.BytesIO()
     wb.save(out_xlsx)
+    xlsx_bytes = _convertir_xlsx_inlinestr_a_sharedstrings(out_xlsx.getvalue())
 
     return {
-        'file_bytes': out_xlsx.getvalue(),
+        'file_bytes': xlsx_bytes,
         'csv_preview_lines': buf_csv.getvalue().splitlines()[:10],
         'total_lines': len(filas_csv),
         'mime_type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -1086,3 +1089,107 @@ def generar_asistencia_sitse(curso_id,
         'total_alumnos': len(alumnos),
         'total_sesiones': total_ses,
     }
+
+
+def _convertir_xlsx_inlinestr_a_sharedstrings(xlsx_bytes):
+    """
+    Convierte las celdas t="inlineStr" generadas por openpyxl al formato estándar
+    de Excel/Moodle con xl/sharedStrings.xml (t="s"><v>idx</v>), garantizando
+    compatibilidad total con parsers PHP/SimpleXML antiguos como el de SITSE.
+    """
+    NS_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+    NS_REL = 'http://schemas.openxmlformats.org/package/2006/relationships'
+    NS_CT = 'http://schemas.openxmlformats.org/package/2006/content-types'
+    SS_REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings'
+    SS_CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml'
+
+    ET.register_namespace('', NS_MAIN)
+
+    in_zf = zipfile.ZipFile(io.BytesIO(xlsx_bytes), 'r')
+    strings_list = []
+    strings_idx = {}
+
+    def _add_shared(text):
+        if text not in strings_idx:
+            strings_idx[text] = len(strings_list)
+            strings_list.append(text)
+        return strings_idx[text]
+
+    # 1. Transformar todas las hojas xl/worksheets/sheet*.xml
+    modified_files = {}
+    for name in in_zf.namelist():
+        if name.startswith('xl/worksheets/sheet') and name.endswith('.xml'):
+            root = ET.fromstring(in_zf.read(name))
+            for c in root.findall(f'.//{{{NS_MAIN}}}c'):
+                if c.get('t') == 'inlineStr':
+                    is_el = c.find(f'{{{NS_MAIN}}}is')
+                    txt = ''
+                    if is_el is not None:
+                        t_els = is_el.findall(f'.//{{{NS_MAIN}}}t')
+                        txt = ''.join(el.text or '' for el in t_els)
+                        c.remove(is_el)
+                    idx = _add_shared(txt)
+                    c.set('t', 's')
+                    v_el = ET.SubElement(c, f'{{{NS_MAIN}}}v')
+                    v_el.text = str(idx)
+            modified_files[name] = ET.tostring(root, encoding='utf-8', xml_declaration=True)
+
+    if not strings_list:
+        in_zf.close()
+        return xlsx_bytes
+
+    # 2. Construir xl/sharedStrings.xml
+    sst = ET.Element(f'{{{NS_MAIN}}}sst', {
+        'count': str(len(strings_list)),
+        'uniqueCount': str(len(strings_list)),
+    })
+    for txt in strings_list:
+        si = ET.SubElement(sst, f'{{{NS_MAIN}}}si')
+        t_el = ET.SubElement(si, f'{{{NS_MAIN}}}t')
+        if txt != txt.strip():
+            t_el.set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
+        t_el.text = txt
+    modified_files['xl/sharedStrings.xml'] = ET.tostring(sst, encoding='utf-8', xml_declaration=True)
+
+    # 3. Registrar xl/sharedStrings.xml en [Content_Types].xml
+    ET.register_namespace('', NS_CT)
+    ct_root = ET.fromstring(in_zf.read('[Content_Types].xml'))
+    has_ss_ct = any(el.get('PartName') == '/xl/sharedStrings.xml' for el in ct_root.findall(f'{{{NS_CT}}}Override'))
+    if not has_ss_ct:
+        ET.SubElement(ct_root, f'{{{NS_CT}}}Override', {
+            'PartName': '/xl/sharedStrings.xml',
+            'ContentType': SS_CT,
+        })
+    modified_files['[Content_Types].xml'] = ET.tostring(ct_root, encoding='utf-8', xml_declaration=True)
+
+    # 4. Registrar relación en xl/_rels/workbook.xml.rels
+    ET.register_namespace('', NS_REL)
+    rels_path = 'xl/_rels/workbook.xml.rels'
+    rels_root = ET.fromstring(in_zf.read(rels_path))
+    rels = rels_root.findall(f'{{{NS_REL}}}Relationship')
+    has_ss_rel = any(el.get('Type') == SS_REL_TYPE for el in rels)
+    if not has_ss_rel:
+        used_ids = {el.get('Id') for el in rels}
+        n = len(rels) + 1
+        while f'rId{n}' in used_ids:
+            n += 1
+        ET.SubElement(rels_root, f'{{{NS_REL}}}Relationship', {
+            'Id': f'rId{n}',
+            'Type': SS_REL_TYPE,
+            'Target': 'sharedStrings.xml',
+        })
+    modified_files[rels_path] = ET.tostring(rels_root, encoding='utf-8', xml_declaration=True)
+
+    # 5. Reempaquetar el .xlsx
+    out_buf = io.BytesIO()
+    with zipfile.ZipFile(out_buf, 'w', zipfile.ZIP_DEFLATED) as out_zf:
+        for item in in_zf.infolist():
+            if item.filename in modified_files:
+                out_zf.writestr(item.filename, modified_files[item.filename])
+            else:
+                out_zf.writestr(item, in_zf.read(item.filename))
+        if 'xl/sharedStrings.xml' not in in_zf.namelist():
+            out_zf.writestr('xl/sharedStrings.xml', modified_files['xl/sharedStrings.xml'])
+
+    in_zf.close()
+    return out_buf.getvalue()

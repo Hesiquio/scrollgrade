@@ -2365,8 +2365,8 @@
 
       <div class="recalc-box" style="display:block; margin-bottom:14px;">
         <label style="margin-bottom:8px;">
-          <input type="checkbox" id="exp-asitse-sesiones" checked onchange="scheduleAsistSitsePreview()">
-          <span><strong>Incluir columnas de sesiones individuales</strong> (formato exacto del export de Moodle con <code>P</code>, <code>A</code>, <code>E</code>; desmárcalo para generar solo <code>Nombre de usuario, Apellido(s), Nombre, Grupos, Calificación, Porcentaje</code>)</span>
+          <input type="checkbox" id="exp-asitse-sesiones" onchange="scheduleAsistSitsePreview()">
+          <span><strong>Incluir columnas de sesiones individuales</strong> (formato exacto del export de Moodle con <code>P</code>, <code>A</code>, <code>E</code>; desmarcado genera solo <code>Nombre de usuario, Apellido(s), Nombre, Grupos, Calificación, Porcentaje</code>)</span>
         </label>
         <label>
           <input type="checkbox" id="exp-asitse-alpha" checked onchange="scheduleAsistSitsePreview()">
@@ -4669,7 +4669,7 @@
 
       document.getElementById('exp-asitse-materia').value = (curso.materia_nombre || '').toUpperCase();
       document.getElementById('exp-asitse-grupo').value = (curso.grupo_codigo || '').toUpperCase();
-      document.getElementById('exp-asitse-sesiones').checked = true;
+      document.getElementById('exp-asitse-sesiones').checked = false;
       document.getElementById('exp-asitse-alpha').checked = true;
 
       openDialog('dlg-export-asist-sitse');
