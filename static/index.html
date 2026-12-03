@@ -1873,6 +1873,9 @@
             <button type="button" class="btn btn-accent" onclick="openExportSitseDialog()" title="Generar archivo CSV con formato oficial listo para subir a SITSE">
               🏛️ Exportar CSV SITSE
             </button>
+            <button type="button" class="btn btn-success" onclick="openExportAsistSitseDialog()" title="Exportar archivo de asistencias globales (.xlsx / .csv) con formato Moodle compatible con SITSE">
+              📋 Asistencia SITSE
+            </button>
             <button type="button" class="btn btn-secondary" onclick="copyCourseAsistenciaSITSE()" title="Copiar la columna de porcentaje global de asistencia de cada alumno (en el orden actual de la tabla) para capturar en SITSE">
               📅 Copiar % Asistencia
             </button>
@@ -2337,6 +2340,50 @@
     <div class="dialog-footer">
       <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-export-sitse')">Cancelar</button>
       <button type="button" class="btn btn-success" id="btn-exp-sitse-csv" onclick="descargarCsvSitse()">📥 Descargar CSV para SITSE</button>
+    </div>
+  </dialog>
+
+  <!-- MODAL NATIVO: EXPORTAR ASISTENCIA GLOBAL PARA SITSE (FORMATO MOODLE ATTENDANCE .XLSX / .CSV) -->
+  <dialog id="dlg-export-asist-sitse" closedby="any" aria-labelledby="dlg-exp-asist-sitse-title" style="width:min(680px, 95vw);">
+    <div class="dialog-header">
+      <h1 id="dlg-exp-asist-sitse-title">📋 Exportar Asistencia Global para SITSE</h1>
+      <button type="button" class="dialog-close-btn" onclick="closeDialog('dlg-export-asist-sitse')" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="dialog-body">
+      <div id="export-asist-sitse-summary" style="padding:10px 12px; border-radius:8px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.35); font-size:0.82rem; color:var(--text-main); margin-bottom:14px; line-height:1.5;"></div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label for="exp-asitse-materia">Curso (Materia)</label>
+          <input type="text" id="exp-asitse-materia" placeholder="Ej. TALLER DE BASES DE DATOS" oninput="scheduleAsistSitsePreview()">
+        </div>
+        <div class="field">
+          <label for="exp-asitse-grupo">Grupo (columna Grupos)</label>
+          <input type="text" id="exp-asitse-grupo" placeholder="Ej. ISMA-5" oninput="scheduleAsistSitsePreview()">
+        </div>
+      </div>
+
+      <div class="recalc-box" style="display:block; margin-bottom:14px;">
+        <label style="margin-bottom:8px;">
+          <input type="checkbox" id="exp-asitse-sesiones" checked onchange="scheduleAsistSitsePreview()">
+          <span><strong>Incluir columnas de sesiones individuales</strong> (formato exacto del export de Moodle con <code>P</code>, <code>A</code>, <code>E</code>; desmárcalo para generar solo <code>Nombre de usuario, Apellido(s), Nombre, Grupos, Calificación, Porcentaje</code>)</span>
+        </label>
+        <label>
+          <input type="checkbox" id="exp-asitse-alpha" checked onchange="scheduleAsistSitsePreview()">
+          <span>Ordenar estudiantes alfabéticamente (A → Z)</span>
+        </label>
+      </div>
+
+      <div style="margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:0.76rem; font-weight:700; color:var(--primary); text-transform:uppercase; letter-spacing:0.04em;">Vista previa exacta del archivo</span>
+        <span id="exp-asitse-preview-meta" style="font-size:0.74rem; color:var(--text-muted);"></span>
+      </div>
+      <pre id="exp-asitse-preview" style="background:#0b1120; border:1px solid var(--border-color); border-radius:8px; padding:10px 12px; font-size:0.74rem; color:#cbd5e1; overflow-x:auto; max-height:200px; line-height:1.45; margin:0; font-family:ui-monospace, SFMono-Regular, Menlo, monospace;">Cargando vista previa...</pre>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-export-asist-sitse')">Cancelar</button>
+      <button type="button" class="btn btn-primary" id="btn-exp-asitse-csv" onclick="descargarAsistenciaSitse('csv')">📥 Descargar .CSV</button>
+      <button type="button" class="btn btn-success" id="btn-exp-asitse-xlsx" onclick="descargarAsistenciaSitse('xlsx')">📊 Descargar .XLSX</button>
     </div>
   </dialog>
 
@@ -4596,6 +4643,135 @@
         showToast(e.message, 'error');
       } finally {
         btn.disabled = false;
+      }
+    }
+
+    // =========================================================================
+    // MODAL EXPORTACIÓN ASISTENCIA GLOBAL PARA SITSE (FORMATO MOODLE .XLSX / .CSV)
+    // =========================================================================
+    let asistSitsePreviewTimer = null;
+
+    function openExportAsistSitseDialog() {
+      if (!currentCursoId || !appInfo) {
+        showToast('Selecciona una materia y grupo primero', 'error');
+        return;
+      }
+      const curso = (appInfo.cursos || []).find(c => c.id === currentCursoId);
+      if (!curso) {
+        showToast('Curso no encontrado', 'error');
+        return;
+      }
+
+      document.getElementById('export-asist-sitse-summary').innerHTML = `
+        <strong>${escapeHtml(curso.materia_nombre)}</strong> • Grupo <strong>${escapeHtml(curso.grupo_codigo)}</strong>${curso.periodo ? ' • ' + escapeHtml(curso.periodo) : ''}<br>
+        Separa automáticamente <code>Apellido(s)</code> y <code>Nombre</code> y calcula <code>Calificación</code> (sobre 2 pts/sesión) y <code>Porcentaje</code> global igual que Moodle.
+      `;
+
+      document.getElementById('exp-asitse-materia').value = (curso.materia_nombre || '').toUpperCase();
+      document.getElementById('exp-asitse-grupo').value = (curso.grupo_codigo || '').toUpperCase();
+      document.getElementById('exp-asitse-sesiones').checked = true;
+      document.getElementById('exp-asitse-alpha').checked = true;
+
+      openDialog('dlg-export-asist-sitse');
+      refreshAsistSitsePreview();
+    }
+
+    function scheduleAsistSitsePreview() {
+      clearTimeout(asistSitsePreviewTimer);
+      asistSitsePreviewTimer = setTimeout(refreshAsistSitsePreview, 180);
+    }
+
+    function _getAsistSitsePayload(formato, preview) {
+      return {
+        materia: document.getElementById('exp-asitse-materia').value.trim(),
+        grupo: document.getElementById('exp-asitse-grupo').value.trim(),
+        incluir_sesiones: document.getElementById('exp-asitse-sesiones').checked,
+        orden_alfabetico: document.getElementById('exp-asitse-alpha').checked,
+        formato: formato || 'xlsx',
+        preview: !!preview
+      };
+    }
+
+    async function refreshAsistSitsePreview() {
+      if (!currentCursoId) return;
+      const pre = document.getElementById('exp-asitse-preview');
+      const meta = document.getElementById('exp-asitse-preview-meta');
+      const payload = _getAsistSitsePayload('csv', true);
+      if (!payload.materia || !payload.grupo) {
+        pre.textContent = 'Completa Curso (Materia) y Grupo para ver la vista previa...';
+        meta.textContent = '';
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/cursos/${currentCursoId}/exportar_asistencia_sitse`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          pre.textContent = `⚠️ ${data.error || 'No se pudo generar vista previa'}`;
+          meta.textContent = '';
+          return;
+        }
+        const suffix = data.total_lines > data.preview_lines.length
+          ? `\n... (+${data.total_lines - data.preview_lines.length} alumnos más)`
+          : '';
+        pre.textContent = data.preview_lines.join('\n') + suffix;
+        const modoTxt = payload.incluir_sesiones ? `${data.total_sesiones} sesiones incluidas` : 'sin columnas de sesiones';
+        meta.textContent = `${data.total_alumnos} alumnos • ${modoTxt}`;
+      } catch (e) {
+        pre.textContent = `⚠️ ${e.message}`;
+        meta.textContent = '';
+      }
+    }
+
+    async function descargarAsistenciaSitse(formato) {
+      if (!currentCursoId) return;
+      const btnCsv = document.getElementById('btn-exp-asitse-csv');
+      const btnXlsx = document.getElementById('btn-exp-asitse-xlsx');
+      const payload = _getAsistSitsePayload(formato, false);
+      if (!payload.materia || !payload.grupo) {
+        showToast('Curso (Materia) y Grupo son obligatorios', 'error');
+        return;
+      }
+
+      btnCsv.disabled = true;
+      btnXlsx.disabled = true;
+      try {
+        const res = await fetch(`/api/cursos/${currentCursoId}/exportar_asistencia_sitse`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ error: 'Error al generar archivo de asistencia para SITSE' }));
+          throw new Error(err.error || 'Error al generar archivo de asistencia para SITSE');
+        }
+
+        const blob = await res.blob();
+        const hdrName = res.headers.get('X-Export-Filename');
+        const ext = formato === 'csv' ? '.csv' : '.xlsx';
+        const filename = hdrName ? decodeURIComponent(hdrName) : `SITSE_Asistencia${ext}`;
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+
+        closeDialog('dlg-export-asist-sitse');
+        showToast(`✓ Asistencia para SITSE descargada: ${filename}`, 'success');
+      } catch (e) {
+        showToast(e.message, 'error');
+      } finally {
+        btnCsv.disabled = false;
+        btnXlsx.disabled = false;
       }
     }
 

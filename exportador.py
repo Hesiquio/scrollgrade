@@ -5,6 +5,7 @@ import csv
 import shutil
 import tempfile
 import subprocess
+import unicodedata
 from copy import copy
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
@@ -801,4 +802,287 @@ def generar_csv_sitse(curso_id,
         'filename': filename,
         'total_alumnos': len(alumnos),
         'total_unidades': n_unidades,
+    }
+
+
+PARTICULAS_APELLIDO = {'DE', 'DEL', 'LA', 'LAS', 'LOS', 'SAN', 'SANTA', 'Y'}
+
+MES_ABREV_ES = {
+    1: 'ene', 2: 'feb', 3: 'mar', 4: 'abr', 5: 'may', 6: 'jun',
+    7: 'jul', 8: 'ago', 9: 'sep', 10: 'oct', 11: 'nov', 12: 'dic',
+}
+
+
+def _separar_apellidos_nombre(nombre_completo):
+    """
+    Separa 'APELLIDO_PATERNO APELLIDO_MATERNO NOMBRE(S)' en (apellidos, nombre)
+    respetando partículas compuestas en español (DE, DEL, DE LA, DE LOS, SAN, SANTA).
+    """
+    txt = ' '.join((nombre_completo or '').strip().upper().split())
+    if not txt:
+        return ('', '')
+    tokens = txt.split(' ')
+    if len(tokens) == 1:
+        return ('', tokens[0])
+    if len(tokens) == 2:
+        return (tokens[0], tokens[1])
+
+    apellidos_tokens = []
+    idx = 0
+    apellidos_contados = 0
+    n = len(tokens)
+
+    while idx < n and apellidos_contados < 2:
+        # Dejar al menos 1 palabra para Nombre
+        if idx >= n - 1:
+            break
+        # Consumir partículas iniciales del apellido (ej. 'DE', 'LA', 'DEL', 'SAN')
+        while idx < n - 2 and tokens[idx] in PARTICULAS_APELLIDO:
+            apellidos_tokens.append(tokens[idx])
+            idx += 1
+        apellidos_tokens.append(tokens[idx])
+        idx += 1
+        apellidos_contados += 1
+
+    nombre_tokens = tokens[idx:]
+    return (' '.join(apellidos_tokens).strip(), ' '.join(nombre_tokens).strip())
+
+
+def _clave_alfabetica_es(texto):
+    txt = (texto or '').strip().upper().replace('Ñ', 'N~')
+    nfkd = unicodedata.normalize('NFKD', txt)
+    return ''.join(ch for ch in nfkd if not unicodedata.combining(ch))
+
+
+def _formatear_encabezado_sesion_moodle(etiqueta, fecha_raw, periodo, grupo_codigo):
+    """
+    Convierte una sesión de ScrollGrade al encabezado estilo export de Moodle Attendance:
+    ej. '24 ago 2026 9.00 ISMA-5'
+    """
+    grp = (grupo_codigo or '').strip().upper()
+    f_raw = (fecha_raw or '').strip()
+    m_iso = re.match(r'^(\d{4})-(\d{1,2})-(\d{1,2})$', f_raw)
+    if m_iso:
+        y, m, d = int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3))
+        return f"{d} {MES_ABREV_ES.get(m, str(m))} {y} 9.00 {grp}".strip()
+
+    mes_full, dia_val = _parse_etiqueta_sesion(etiqueta)
+    if mes_full and isinstance(dia_val, int):
+        m_num = MES_NUMERO.get(mes_full)
+        if m_num:
+            anio = _resolver_anio_mes(mes_full, periodo)
+            return f"{dia_val} {MES_ABREV_ES.get(m_num, mes_full[:3].lower())} {anio} 9.00 {grp}".strip()
+
+    clean_et = (etiqueta or 'Sesión').replace(',', ' ').strip()
+    return f"{clean_et} {grp}".strip()
+
+
+def generar_asistencia_sitse(curso_id,
+                             materia=None,
+                             grupo=None,
+                             incluir_sesiones=True,
+                             orden_alfabetico=True,
+                             formato='xlsx'):
+    """
+    Genera el reporte global de asistencias de toda la materia en el formato del export
+    de Moodle Attendance aceptado por SITSE (.xlsx o .csv):
+      Fila 1: Curso, <MATERIA>
+      Fila 2: Grupo, Todos los participantes
+      Fila 3: (vacía)
+      Fila 4: Nombre de usuario, Apellido(s), Nombre, Grupos, [sesiones...], Calificación, Porcentaje
+      Filas 5+: <matricula>, <APELLIDOS>, <NOMBRE>, <GRUPO>, [P/A/E...], <pts / max>, <porcentaje>
+    Mapeo de estados ScrollGrade -> Moodle Attendance:
+      P -> P (2.0 pts, 100%)
+      J -> P (2.0 pts, 100% — justificada no penaliza asistencia)
+      R -> E (1.0 pt, 50% — igual que Excused/Retardo en Moodle)
+      F -> A (0.0 pts, 0%)
+    """
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute("""
+        SELECT c.id, c.grupo_id,
+               COALESCE(c.periodo, g.periodo, '') as periodo,
+               g.codigo as grupo_codigo,
+               m.codigo as materia_codigo,
+               m.nombre as materia_nombre
+        FROM cursos c
+        JOIN grupos g ON c.grupo_id = g.id
+        JOIN materias m ON c.materia_id = m.id
+        WHERE c.id = ?
+    """, (curso_id,))
+    curso = cur.fetchone()
+    if not curso:
+        conn.close()
+        raise ValueError(f"Curso ID {curso_id} no encontrado")
+
+    cur.execute("""
+        SELECT sa.id, sa.etiqueta, sa.fecha, sa.orden, u.numero as unidad_numero
+        FROM sesiones_asistencia sa
+        JOIN unidades u ON sa.unidad_id = u.id
+        WHERE u.curso_id = ?
+        ORDER BY u.numero ASC, sa.orden ASC, sa.id ASC
+    """, (curso_id,))
+    sesiones = [dict(r) for r in cur.fetchall()]
+    if not sesiones:
+        conn.close()
+        raise ValueError('No hay sesiones de asistencia registradas en esta materia para exportar a SITSE.')
+
+    cur.execute("""
+        SELECT e.id as estudiante_id, ge.numero_lista, e.matricula, e.nombre_completo
+        FROM grupo_estudiantes ge
+        JOIN estudiantes e ON ge.estudiante_id = e.id
+        WHERE ge.grupo_id = ?
+        ORDER BY ge.numero_lista ASC, e.nombre_completo ASC
+    """, (curso['grupo_id'],))
+    alumnos = [dict(r) for r in cur.fetchall()]
+    if not alumnos:
+        conn.close()
+        raise ValueError('No hay alumnos registrados en este grupo.')
+
+    s_ids = [s['id'] for s in sesiones]
+    ph_s = ','.join('?' for _ in s_ids)
+    cur.execute(
+        f"SELECT sesion_id, estudiante_id, estado FROM asistencias WHERE sesion_id IN ({ph_s})",
+        s_ids
+    )
+    asist_map = {(r['sesion_id'], r['estudiante_id']): r['estado'] for r in cur.fetchall()}
+    conn.close()
+
+    if orden_alfabetico:
+        alumnos.sort(key=lambda a: (_clave_alfabetica_es(a['nombre_completo']), a['matricula'] or ''))
+
+    materia_out = (materia if materia is not None else (curso['materia_nombre'] or '')).strip().upper()
+    grupo_out = (grupo if grupo is not None else (curso['grupo_codigo'] or '')).strip().upper()
+    if not materia_out:
+        raise ValueError('El nombre de la materia (Curso) es obligatorio.')
+    if not grupo_out:
+        raise ValueError('El código del grupo es obligatorio.')
+
+    def _clean(txt):
+        return re.sub(r'\s+', ' ', str(txt or '').replace(',', ' ')).strip()
+
+    sesion_headers = [
+        _formatear_encabezado_sesion_moodle(s['etiqueta'], s['fecha'], curso['periodo'], grupo_out)
+        for s in sesiones
+    ]
+
+    if incluir_sesiones:
+        header_row = ['Nombre de usuario', 'Apellido(s)', 'Nombre', 'Grupos', *sesion_headers, 'Calificación', 'Porcentaje']
+    else:
+        header_row = ['Nombre de usuario', 'Apellido(s)', 'Nombre', 'Grupos', 'Calificación', 'Porcentaje']
+
+    ncols = len(header_row)
+    pad = lambda row: row + [''] * max(0, ncols - len(row))
+
+    filas_csv = [
+        pad(['Curso', _clean(materia_out)]),
+        pad(['Grupo', 'Todos los participantes']),
+        pad([]),
+        header_row,
+    ]
+    filas_xlsx = [
+        ['Curso', _clean(materia_out)],
+        ['Grupo', 'Todos los participantes'],
+        [],
+        header_row,
+    ]
+
+    total_ses = len(sesiones)
+    max_pts = total_ses * 2.0
+
+    # Mapeo exacto ScrollGrade -> Moodle Attendance (letra, puntos sobre 2)
+    MAP_MOODLE = {
+        'P': ('P', 2.0),
+        'J': ('P', 2.0),
+        'R': ('E', 1.0),
+        'F': ('A', 0.0),
+    }
+
+    for al in alumnos:
+        est_id = al['estudiante_id']
+        mat = _clean(al['matricula'])
+        apellidos, nombre = _separar_apellidos_nombre(al['nombre_completo'])
+        apellidos = _clean(apellidos)
+        nombre = _clean(nombre)
+
+        pts_obtenidos = 0.0
+        letras_ses = []
+        for s in sesiones:
+            st = asist_map.get((s['id'], est_id), 'P')
+            letra, pts = MAP_MOODLE.get(st, ('P', 2.0))
+            pts_obtenidos += pts
+            letras_ses.append(letra)
+
+        calif_str = f"{pts_obtenidos:.1f} / {max_pts:.1f}"
+        pct_raw = (pts_obtenidos / max_pts) * 100.0 if max_pts > 0 else 100.0
+        pct_num = int(round(pct_raw)) if abs(pct_raw - round(pct_raw)) < 1e-9 else round(pct_raw, 2)
+        pct_str = str(pct_num)
+
+        if incluir_sesiones:
+            row_csv = [mat, apellidos, nombre, _clean(grupo_out), *letras_ses, calif_str, pct_str]
+            row_xlsx = [mat, apellidos, nombre, _clean(grupo_out), *letras_ses, calif_str, pct_num]
+        else:
+            row_csv = [mat, apellidos, nombre, _clean(grupo_out), calif_str, pct_str]
+            row_xlsx = [mat, apellidos, nombre, _clean(grupo_out), calif_str, pct_num]
+
+        filas_csv.append(row_csv)
+        filas_xlsx.append(row_xlsx)
+
+    safe_grupo = re.sub(r'[^A-Za-z0-9_\-]', '_', grupo_out)
+    safe_mat = re.sub(r'[^A-Za-z0-9_\-]', '_', materia_out)[:30]
+    fmt = (formato or 'xlsx').lower().strip()
+
+    buf_csv = io.StringIO(newline='')
+    writer = csv.writer(buf_csv, delimiter=',', lineterminator='\r\n', quoting=csv.QUOTE_MINIMAL)
+    writer.writerows(filas_csv)
+    csv_bytes = buf_csv.getvalue().encode('utf-8')
+
+    if fmt == 'csv':
+        return {
+            'file_bytes': csv_bytes,
+            'csv_preview_lines': buf_csv.getvalue().splitlines()[:10],
+            'total_lines': len(filas_csv),
+            'mime_type': 'text/csv; charset=utf-8',
+            'filename': f"SITSE_Asistencia_{safe_grupo}_{safe_mat}.csv",
+            'total_alumnos': len(alumnos),
+            'total_sesiones': total_ses,
+        }
+
+    # Generar .xlsx limpio con openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Asistencia'
+
+    bold_font = Font(name='Arial', size=10, bold=True)
+    reg_font = Font(name='Arial', size=10)
+    center_align = Alignment(horizontal='center', vertical='center')
+
+    for r_idx, row_vals in enumerate(filas_xlsx, start=1):
+        for c_idx, val in enumerate(row_vals, start=1):
+            cell = ws.cell(row=r_idx, column=c_idx, value=val)
+            cell.font = bold_font if r_idx in (1, 2, 4) else reg_font
+            if r_idx >= 4 and c_idx >= 5:
+                cell.alignment = center_align
+
+    # Ajustar anchos básicos legibles
+    ws.column_dimensions['A'].width = 18
+    ws.column_dimensions['B'].width = 24
+    ws.column_dimensions['C'].width = 24
+    ws.column_dimensions['D'].width = 12
+    for c_idx in range(5, ncols + 1):
+        col_letter = openpyxl.utils.get_column_letter(c_idx)
+        ws.column_dimensions[col_letter].width = 14 if c_idx >= ncols - 1 else 10
+
+    out_xlsx = io.BytesIO()
+    wb.save(out_xlsx)
+
+    return {
+        'file_bytes': out_xlsx.getvalue(),
+        'csv_preview_lines': buf_csv.getvalue().splitlines()[:10],
+        'total_lines': len(filas_csv),
+        'mime_type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'filename': f"SITSE_Asistencia_{safe_grupo}_{safe_mat}.xlsx",
+        'total_alumnos': len(alumnos),
+        'total_sesiones': total_ses,
     }

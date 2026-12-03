@@ -9,6 +9,10 @@
 - **Exportador Directo CSV para SITSE (`🏛️ Exportar CSV SITSE`)**:
   - Genera el archivo `.csv` oficial compatible con el sistema **SITSE** (TecNM / ITSE) directo desde **`🏆 Concentrado`** — sin pasar por Moodle ni usar un convertidor externo (`CLAVE`, `MATERIA`, `GRUPO`, `Matricula,Nombre,Primera Oport,Unidad 1..N`, UTF-8, coma, enteros redondeados y saltos CRLF de Windows).
   - Prellena automáticamente `CLAVE`, `MATERIA`, `GRUPO` y total de unidades desde el curso actual, incluye **vista previa exacta en vivo** del CSV antes de descargar, opción de **Primera/Segunda Oportunidad (`SI`/`NO`)**, relleno automático con `0` de unidades faltantes y opción **`SD (<80%) = 0`**.
+- **Exportador de Asistencia Global para SITSE (`📋 Asistencia SITSE`)**:
+  - Desde **`🏆 Concentrado`**, exporta en **`.xlsx`** o **`.csv`** el formato del reporte de asistencia de Moodle compatible con SITSE (`Curso`, `Grupo`, `Nombre de usuario`, `Apellido(s)`, `Nombre`, `Grupos`, `Calificación`, `Porcentaje`), separando automáticamente apellidos compuestos en español y con casilla opcional para **incluir o quitar las columnas de sesiones individuales (`P`/`A`/`E`)**.
+- **Reordenamiento de Listas de Grupo** en **`⚙️ Gestionar → 👥 Grupos y Alumnos`**:
+  - Botón **`🔤 Reordenar alfabéticamente (1..N)`**, flechas `↑`/`↓` y posición numérica editable por alumno sin afectar calificaciones ni asistencias.
 - **Concentrado Final de Materia (`🏆 Concentrado`) — Mejores, Peores, Asistencia Global y Copiado para WhatsApp**:
   - Nueva pestaña a nivel de materia completa que reúne **solo la calificación total de cada unidad** (`Unidad 1, Unidad 2, ...`), el **Porcentaje Global de Asistencia** (por alumno y del grupo, con botón **`📅 Copiar % Asistencia`** listo para capturar en SITSE), el **Promedio General** y el estatus (`✅ Aprobado` o `⚠️ N reprob.`).
   - Panel doble destacado con **🏆 Mejores Estudiantes** y **⚠️ Menor Desempeño / En Riesgo** (`Top 3`, `Top 5`, `Top 10` o `Todos en riesgo < 70`), además de tarjetas KPI del grupo y selección rápida de qué unidades incluir (excluyendo automáticamente unidades vacías).

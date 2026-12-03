@@ -19,6 +19,7 @@ from exportador import (
     sugerir_fechas_desde_sesiones,
     generar_csv_moodle,
     generar_csv_sitse,
+    generar_asistencia_sitse,
 )
 from ingest import (
     STORAGE_DIR,
@@ -257,6 +258,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 m_uni_exp = re.match(r'^/api/unidades/(\d+)/exportar_excel$', path)
                 m_uni_mcsv = re.match(r'^/api/unidades/(\d+)/exportar_moodle_csv$', path)
                 m_cur_sitse = re.match(r'^/api/cursos/(\d+)/exportar_sitse_csv$', path)
+                m_cur_asitse = re.match(r'^/api/cursos/(\d+)/exportar_asistencia_sitse$', path)
                 m_uni_atx = re.match(r'^/api/unidades/(\d+)/importar_asistencia_texto$', path)
                 m_tar_mas = re.match(r'^/api/tareas/(\d+)/calificar_masivo$', path)
                 m_ses_fal = re.match(r'^/api/sesiones/(\d+)/faltas_rapidas$', path)
@@ -274,6 +276,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                     self.handle_exportar_moodle_csv(int(m_uni_mcsv.group(1)), body)
                 elif m_cur_sitse:
                     self.handle_exportar_sitse_csv(int(m_cur_sitse.group(1)), body)
+                elif m_cur_asitse:
+                    self.handle_exportar_asistencia_sitse(int(m_cur_asitse.group(1)), body)
                 elif m_uni_atx:
                     self.handle_import_asistencia_texto(int(m_uni_atx.group(1)), body)
                 elif m_tar_mas:
@@ -2107,6 +2111,45 @@ class CalificadorHandler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         self.wfile.write(csv_bytes)
+
+    def handle_exportar_asistencia_sitse(self, curso_id, body):
+        materia = body.get('materia')
+        grupo = body.get('grupo')
+        incluir_sesiones = bool(body.get('incluir_sesiones', True))
+        orden_alfabetico = bool(body.get('orden_alfabetico', True))
+        formato = (body.get('formato') or 'xlsx').lower().strip()
+        preview_only = bool(body.get('preview', False))
+
+        res = generar_asistencia_sitse(
+            curso_id=curso_id,
+            materia=materia,
+            grupo=grupo,
+            incluir_sesiones=incluir_sesiones,
+            orden_alfabetico=orden_alfabetico,
+            formato='csv' if preview_only else formato,
+        )
+
+        if preview_only:
+            self.send_json({
+                'success': True,
+                'filename': res['filename'],
+                'total_alumnos': res['total_alumnos'],
+                'total_sesiones': res['total_sesiones'],
+                'preview_lines': res['csv_preview_lines'],
+                'total_lines': res['total_lines'],
+            })
+            return
+
+        file_bytes = res['file_bytes']
+        out_filename = res['filename']
+        self.send_response(200)
+        self.send_header('Content-Type', res['mime_type'])
+        self.send_header('Content-Length', str(len(file_bytes)))
+        self.send_header('Content-Disposition', f'attachment; filename="{out_filename}"')
+        self.send_header('X-Export-Filename', quote(out_filename))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(file_bytes)
 
 
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):
