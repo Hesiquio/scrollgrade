@@ -651,7 +651,170 @@
     .btn-secondary:hover { background: #475569; }
     .btn-danger { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
     .btn-danger:hover { background: var(--danger); color: #fff; }
+    .btn-wa { background: rgba(34, 197, 94, 0.16); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.42); }
+    .btn-wa:hover { background: #22c55e; color: #052e16; }
+    .btn-wa.copied-once { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.42); }
     .btn-sm { padding: 5px 10px; font-size: 0.76rem; border-radius: 6px; }
+
+    /* CONCENTRADO FINAL DE MATERIA (MEJORES, PEORES Y WHATSAPP) */
+    .course-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 12px 14px;
+      background: var(--bg-card-alt);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      margin-bottom: 16px;
+    }
+    .course-units-checks {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .unit-chip-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--bg-main);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+    }
+    .unit-chip-check:has(input:checked) {
+      border-color: var(--primary);
+      background: rgba(56, 189, 248, 0.12);
+      color: #e0f2fe;
+    }
+    .unit-chip-check.is-empty {
+      opacity: 0.65;
+    }
+    .course-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .course-kpi-card {
+      background: var(--bg-card-alt);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .course-kpi-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    .course-kpi-val {
+      font-size: 1.35rem;
+      font-weight: 800;
+      color: #fff;
+      font-variant-numeric: tabular-nums;
+    }
+    .course-kpi-sub {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+    .course-highlights-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .hl-card {
+      background: var(--bg-main);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .hl-card.hl-best { border-color: rgba(34, 197, 94, 0.38); }
+    .hl-card.hl-worst { border-color: rgba(239, 68, 68, 0.38); }
+    .hl-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border-color);
+    }
+    .hl-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .hl-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+    }
+    .hl-row-main {
+      min-width: 0;
+      flex: 1;
+    }
+    .hl-row-name {
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .hl-row-units {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .score-pill {
+      display: inline-block;
+      min-width: 38px;
+      text-align: center;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      font-size: 0.82rem;
+    }
+    .score-pill-pass { background: rgba(34, 197, 94, 0.14); color: #4ade80; }
+    .score-pill-fail { background: rgba(239, 68, 68, 0.16); color: #f87171; }
+    .score-pill-mid { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .status-chip-ok { background: rgba(34, 197, 94, 0.15); color: #4ade80; }
+    .status-chip-risk { background: rgba(239, 68, 68, 0.16); color: #f87171; }
 
     /* VISTA RESUMEN Y SUMA DE UNIDAD (CON TABLA RESPONSIVA MODERNA) */
     .summary-view, .manage-view {
@@ -1486,6 +1649,9 @@
         <button type="button" class="nav-tab-btn" id="tab-btn-summary" onclick="switchView('summary')">
           📊 Resumen Unidad
         </button>
+        <button type="button" class="nav-tab-btn" id="tab-btn-course" onclick="switchView('course')">
+          🏆 Concentrado
+        </button>
         <button type="button" class="nav-tab-btn" id="tab-btn-manage" onclick="switchView('manage')">
           ⚙️ Gestionar
         </button>
@@ -1681,6 +1847,95 @@
             <caption id="summary-table-caption">Resumen de calificaciones acumuladas por unidad</caption>
             <thead id="summary-table-head"></thead>
             <tbody id="summary-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VISTA 2B: CONCENTRADO FINAL DE MATERIA (MEJORES, PEORES Y WHATSAPP) -->
+    <section class="summary-view" id="course-view">
+      <div class="panel-card">
+        <div class="summary-header">
+          <div>
+            <h2 id="course-conc-title" style="font-size:1.15rem; color:#fff; margin-bottom:4px;">Concentrado Final de Materia</h2>
+            <p id="course-conc-subtitle" style="color:var(--text-muted); font-size:0.82rem;">Totales por unidad, mejores y peores estudiantes, y copiado rápido para WhatsApp.</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-wa" onclick="copyCourseBestWA()">
+              🏆 Copiar Mejores (WA)
+            </button>
+            <button type="button" class="btn btn-danger" onclick="copyCourseWorstWA()">
+              ⚠️ Copiar Peores (WA)
+            </button>
+            <button type="button" class="btn btn-primary" onclick="copyCourseAllWA()">
+              💬 Copiar Lista Completa (WA)
+            </button>
+            <button type="button" class="btn btn-secondary" onclick="copyCourseTSV()">
+              📑 Copiar Tabla (Excel)
+            </button>
+          </div>
+        </div>
+
+        <div class="course-toolbar">
+          <div class="course-units-checks" id="course-units-checks"></div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-muted);">
+              Mostrar:
+              <select id="course-top-n" onchange="renderCourseConcentrado()" style="background:var(--bg-main); color:var(--text-main); border:1px solid var(--border-color); border-radius:6px; padding:4px 8px; font-size:0.78rem;">
+                <option value="3">Top 3</option>
+                <option value="5" selected>Top 5</option>
+                <option value="10">Top 10</option>
+                <option value="all_risk">Todos en riesgo (&lt;70)</option>
+              </select>
+            </label>
+            <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-muted);">
+              Orden tabla:
+              <select id="course-sort-sel" onchange="renderCourseConcentrado()" style="background:var(--bg-main); color:var(--text-main); border:1px solid var(--border-color); border-radius:6px; padding:4px 8px; font-size:0.78rem;">
+                <option value="best">🏆 Mejores primero</option>
+                <option value="worst">⚠️ Peores primero</option>
+                <option value="lista">📋 Lista oficial</option>
+              </select>
+            </label>
+            <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-muted);">
+              Filtro:
+              <select id="course-filter-sel" onchange="renderCourseConcentrado()" style="background:var(--bg-main); color:var(--text-main); border:1px solid var(--border-color); border-radius:6px; padding:4px 8px; font-size:0.78rem;">
+                <option value="all">Todos los alumnos</option>
+                <option value="best">Solo Mejores (Top)</option>
+                <option value="worst">Solo Peores / En riesgo</option>
+              </select>
+            </label>
+            <label class="unit-chip-check" title="Si se activa, cualquier unidad con asistencia menor al 80% cuenta como 0">
+              <input type="checkbox" id="course-sd-zero" onchange="renderCourseConcentrado()">
+              <span>SD (&lt;80%) = 0</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="course-kpi-grid" id="course-kpi-grid"></div>
+
+        <div class="course-highlights-grid">
+          <div class="hl-card hl-best">
+            <div class="hl-card-header">
+              <h3 id="hl-best-title" style="font-size:0.94rem; color:#4ade80; margin:0;">🏆 Mejores Estudiantes</h3>
+              <button type="button" class="btn btn-wa btn-sm" onclick="copyCourseBestWA()">💬 Copiar Top para WhatsApp</button>
+            </div>
+            <div class="hl-list" id="hl-best-list"></div>
+          </div>
+
+          <div class="hl-card hl-worst">
+            <div class="hl-card-header">
+              <h3 id="hl-worst-title" style="font-size:0.94rem; color:#f87171; margin:0;">⚠️ Menor Desempeño / En Riesgo</h3>
+              <button type="button" class="btn btn-danger btn-sm" onclick="copyCourseWorstWA()">💬 Copiar Peores para WhatsApp</button>
+            </div>
+            <div class="hl-list" id="hl-worst-list"></div>
+          </div>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="course-table-caption" class="table-wrapper">
+          <table class="summary-table">
+            <caption id="course-table-caption">Concentrado final por materia con calificación total de cada unidad</caption>
+            <thead id="course-table-head"></thead>
+            <tbody id="course-table-body"></tbody>
           </table>
         </div>
       </div>
@@ -2468,6 +2723,9 @@
       if (document.getElementById('summary-view').style.display === 'block' && currentUnidadId) {
         await loadSummary();
       }
+      if (document.getElementById('course-view').style.display === 'block' && currentCursoId) {
+        await loadCourseConcentrado();
+      }
     }
 
     function renderContextSelectors() {
@@ -3086,11 +3344,13 @@
       document.getElementById('feed-container').style.display = viewName === 'feed' ? 'block' : 'none';
       document.getElementById('attendance-view').style.display = viewName === 'attendance' ? 'block' : 'none';
       document.getElementById('summary-view').style.display = viewName === 'summary' ? 'block' : 'none';
+      document.getElementById('course-view').style.display = viewName === 'course' ? 'block' : 'none';
       document.getElementById('manage-view').style.display = viewName === 'manage' ? 'block' : 'none';
 
       document.getElementById('tab-btn-feed').classList.toggle('active', viewName === 'feed');
       document.getElementById('tab-btn-attendance').classList.toggle('active', viewName === 'attendance');
       document.getElementById('tab-btn-summary').classList.toggle('active', viewName === 'summary');
+      document.getElementById('tab-btn-course').classList.toggle('active', viewName === 'course');
       document.getElementById('tab-btn-manage').classList.toggle('active', viewName === 'manage');
 
       if (viewName === 'feed' && attendanceDirty && currentTareaId) {
@@ -3099,6 +3359,7 @@
       }
       if (viewName === 'attendance') await loadAttendance();
       if (viewName === 'summary') await loadSummary();
+      if (viewName === 'course') await loadCourseConcentrado();
       if (viewName === 'manage') renderManageViews();
     }
 
@@ -3520,6 +3781,470 @@
         document.body.removeChild(ta);
         showToast(successMsg, 'success');
       });
+    }
+
+    // =========================================================================
+    // CONCENTRADO FINAL DE MATERIA (MEJORES, PEORES Y COPIADO WHATSAPP)
+    // =========================================================================
+    let currentCourseConcData = null;
+    let currentCourseSelectedUnits = new Set();
+    let courseWaCopiedSet = new Set();
+    const COURSE_MIN_PASS = 70;
+
+    function formatProm(val) {
+      const n = Math.round(Number(val || 0) * 10) / 10;
+      return Number.isInteger(n) ? String(n) : n.toFixed(1);
+    }
+
+    async function loadCourseConcentrado() {
+      if (!currentCursoId) {
+        document.getElementById('course-conc-title').textContent = 'Sin curso seleccionado';
+        document.getElementById('course-conc-subtitle').textContent = 'Selecciona una materia y grupo en la barra superior.';
+        document.getElementById('course-kpi-grid').innerHTML = '';
+        document.getElementById('hl-best-list').innerHTML = '<div style="color:var(--text-muted); font-size:0.82rem;">Sin datos.</div>';
+        document.getElementById('hl-worst-list').innerHTML = '<div style="color:var(--text-muted); font-size:0.82rem;">Sin datos.</div>';
+        document.getElementById('course-table-head').innerHTML = '';
+        document.getElementById('course-table-body').innerHTML = '';
+        return;
+      }
+
+      const prevCursoId = currentCourseConcData?.curso?.id;
+      const res = await fetch(`/api/concentrado_curso?curso_id=${currentCursoId}`);
+      const data = await res.json();
+      if (data.error) {
+        showToast(data.error, 'error');
+        return;
+      }
+
+      currentCourseConcData = data;
+      if (prevCursoId !== data.curso.id) {
+        courseWaCopiedSet = new Set();
+        const withData = data.unidades.filter(u => u.tiene_datos);
+        const defaults = withData.length ? withData : data.unidades;
+        currentCourseSelectedUnits = new Set(defaults.map(u => u.id));
+      } else {
+        const validIds = new Set(data.unidades.map(u => u.id));
+        currentCourseSelectedUnits = new Set([...currentCourseSelectedUnits].filter(id => validIds.has(id)));
+        if (!currentCourseSelectedUnits.size && data.unidades.length) {
+          const withData = data.unidades.filter(u => u.tiene_datos);
+          (withData.length ? withData : data.unidades).forEach(u => currentCourseSelectedUnits.add(u.id));
+        }
+      }
+
+      renderCourseUnitCheckboxes();
+      renderCourseConcentrado();
+    }
+
+    function renderCourseUnitCheckboxes() {
+      const container = document.getElementById('course-units-checks');
+      if (!currentCourseConcData || !currentCourseConcData.unidades.length) {
+        container.innerHTML = '<span style="font-size:0.78rem; color:var(--text-muted);">Sin unidades registradas</span>';
+        return;
+      }
+      container.innerHTML = `<span style="font-size:0.76rem; color:var(--text-muted); font-weight:600;">Unidades:</span>` +
+        currentCourseConcData.unidades.map(u => {
+          const checked = currentCourseSelectedUnits.has(u.id) ? 'checked' : '';
+          const emptyTag = u.tiene_datos ? '' : ' (vacía)';
+          const cls = u.tiene_datos ? 'unit-chip-check' : 'unit-chip-check is-empty';
+          return `
+            <label class="${cls}" title="${escapeHtml(u.nombre)} • ${u.total_tareas} tarea(s)">
+              <input type="checkbox" ${checked} onchange="toggleCourseConcUnit(${u.id}, this.checked)">
+              <span>U${u.numero}${emptyTag}</span>
+            </label>
+          `;
+        }).join('');
+    }
+
+    function toggleCourseConcUnit(unidadId, isChecked) {
+      if (isChecked) {
+        currentCourseSelectedUnits.add(unidadId);
+      } else {
+        currentCourseSelectedUnits.delete(unidadId);
+      }
+      renderCourseConcentrado();
+    }
+
+    function computeCourseMetrics() {
+      if (!currentCourseConcData) return null;
+      const { curso, unidades, alumnos } = currentCourseConcData;
+      const activeUnits = unidades.filter(u => currentCourseSelectedUnits.has(u.id));
+      const sdAsZero = document.getElementById('course-sd-zero')?.checked || false;
+      const topVal = document.getElementById('course-top-n')?.value || '5';
+
+      const evaluated = alumnos.map(al => {
+        const scores = activeUnits.map(u => {
+          const cell = al.unidades[String(u.id)] || { total: 0, total_sd: 0, alerta_80: false, porcentaje_asistencia: 100 };
+          const val = sdAsZero ? Number(cell.total_sd || 0) : Number(cell.total || 0);
+          return {
+            id: u.id,
+            numero: u.numero,
+            nombre: u.nombre || `Unidad ${u.numero}`,
+            val,
+            alerta_80: !!cell.alerta_80
+          };
+        });
+        const suma = scores.reduce((acc, s) => acc + s.val, 0);
+        const promedio = activeUnits.length ? (suma / activeUnits.length) : 0;
+        const reprobadas = scores.filter(s => s.val < COURSE_MIN_PASS);
+        const aprobadas = scores.length - reprobadas.length;
+        const aprobadoTodo = activeUnits.length > 0 && reprobadas.length === 0 && promedio >= COURSE_MIN_PASS;
+
+        return {
+          ...al,
+          scores,
+          promedio,
+          reprobadas,
+          aprobadas,
+          aprobadoTodo,
+          rank: 1
+        };
+      });
+
+      const byBest = [...evaluated].sort((a, b) => {
+        if (b.promedio !== a.promedio) return b.promedio - a.promedio;
+        if (a.reprobadas.length !== b.reprobadas.length) return a.reprobadas.length - b.reprobadas.length;
+        return (a.nombre_completo || '').localeCompare(b.nombre_completo || '');
+      });
+      byBest.forEach((item, i) => { item.rank = i + 1; });
+
+      const byWorst = [...evaluated].sort((a, b) => {
+        if (a.promedio !== b.promedio) return a.promedio - b.promedio;
+        if (b.reprobadas.length !== a.reprobadas.length) return b.reprobadas.length - a.reprobadas.length;
+        return (a.nombre_completo || '').localeCompare(b.nombre_completo || '');
+      });
+
+      const nLimit = topVal === 'all_risk' ? 5 : parseInt(topVal, 10) || 5;
+      const topBest = byBest.slice(0, nLimit);
+      let topWorst;
+      if (topVal === 'all_risk') {
+        topWorst = byWorst.filter(al => !al.aprobadoTodo);
+      } else {
+        topWorst = byWorst.slice(0, nLimit);
+      }
+
+      return {
+        curso,
+        activeUnits,
+        evaluated,
+        byBest,
+        byWorst,
+        topBest,
+        topWorst,
+        topVal,
+        nLimit,
+        sdAsZero
+      };
+    }
+
+    function renderCourseConcentrado() {
+      const m = computeCourseMetrics();
+      if (!m) return;
+
+      const { curso, activeUnits, evaluated, byBest, topBest, topWorst, topVal, nLimit } = m;
+      const codLabel = curso.materia_codigo ? `[${curso.materia_codigo}] ` : '';
+      document.getElementById('course-conc-title').textContent =
+        `Concentrado Final — ${codLabel}${curso.materia_nombre} (${curso.grupo_codigo})`;
+      document.getElementById('course-conc-subtitle').textContent =
+        `${curso.periodo ? curso.periodo + ' • ' : ''}${evaluated.length} alumno(s) • ${activeUnits.length} unidad(es) incluida(s) • Mínima aprobatoria: ${COURSE_MIN_PASS}`;
+
+      // 1. KPIs
+      const kpiGrid = document.getElementById('course-kpi-grid');
+      if (!evaluated.length || !activeUnits.length) {
+        kpiGrid.innerHTML = `<div class="course-kpi-card" style="grid-column:1/-1; color:var(--text-muted); font-size:0.84rem;">Selecciona al menos una unidad con calificaciones para ver el concentrado de esta materia.</div>`;
+      } else {
+        const promGrupo = evaluated.reduce((acc, a) => acc + a.promedio, 0) / evaluated.length;
+        const aprobCount = evaluated.filter(a => a.aprobadoTodo).length;
+        const riesgoCount = evaluated.length - aprobCount;
+        const pctAprob = Math.round((aprobCount / evaluated.length) * 100);
+        const maxProm = byBest[0]?.promedio ?? 0;
+        const minProm = byBest[byBest.length - 1]?.promedio ?? 0;
+
+        kpiGrid.innerHTML = `
+          <div class="course-kpi-card">
+            <div class="course-kpi-label">Promedio del Grupo</div>
+            <div class="course-kpi-val" style="color:${promGrupo >= COURSE_MIN_PASS ? '#4ade80' : '#f87171'};">${formatProm(promGrupo)}</div>
+            <div class="course-kpi-sub">${activeUnits.length} unidad(es) promediadas</div>
+          </div>
+          <div class="course-kpi-card">
+            <div class="course-kpi-label">Aprobados (Todas ≥${COURSE_MIN_PASS})</div>
+            <div class="course-kpi-val" style="color:#4ade80;">${aprobCount} <span style="font-size:0.85rem; color:var(--text-muted); font-weight:600;">/ ${evaluated.length}</span></div>
+            <div class="course-kpi-sub">${pctAprob}% de aprobación limpia</div>
+          </div>
+          <div class="course-kpi-card">
+            <div class="course-kpi-label">En Riesgo / Reprobadas</div>
+            <div class="course-kpi-val" style="color:${riesgoCount > 0 ? '#f87171' : '#4ade80'};">${riesgoCount}</div>
+            <div class="course-kpi-sub">${riesgoCount > 0 ? 'Con al menos 1 unidad < ' + COURSE_MIN_PASS : 'Ningún alumno en riesgo'}</div>
+          </div>
+          <div class="course-kpi-card">
+            <div class="course-kpi-label">Rango del Grupo</div>
+            <div class="course-kpi-val" style="font-size:1.15rem;">
+              <span style="color:#4ade80;">${formatProm(maxProm)}</span>
+              <span style="color:var(--text-dim); font-size:0.85rem;"> / </span>
+              <span style="color:${minProm >= COURSE_MIN_PASS ? '#fbbf24' : '#f87171'};">${formatProm(minProm)}</span>
+            </div>
+            <div class="course-kpi-sub">Más alto / Más bajo</div>
+          </div>
+        `;
+      }
+
+      // 2. Tarjetas Destacadas: Mejores y Peores
+      document.getElementById('hl-best-title').textContent = `🏆 Top ${topBest.length} Mejores Estudiantes`;
+      document.getElementById('hl-worst-title').textContent = topVal === 'all_risk'
+        ? `⚠️ En Riesgo (${topWorst.length} con unidad < ${COURSE_MIN_PASS})`
+        : `⚠️ ${topWorst.length} Menor Desempeño / En Riesgo`;
+
+      const medals = ['🥇', '🥈', '🥉'];
+      const renderHlItem = (al, idx, isBest) => {
+        const prefix = isBest ? (medals[idx] || `#${idx + 1}`) : `#${al.rank}`;
+        const unitsHtml = al.scores.map(s => {
+          const color = s.val < COURSE_MIN_PASS ? '#f87171' : '#cbd5e1';
+          const sdTxt = s.alerta_80 ? ' SD' : '';
+          return `<span style="color:${color};">U${s.numero}: <strong>${s.val}</strong>${sdTxt}</span>`;
+        }).join(' • ');
+        const pillCls = al.aprobadoTodo ? 'score-pill-pass' : (al.promedio >= COURSE_MIN_PASS ? 'score-pill-mid' : 'score-pill-fail');
+        const copiedCls = courseWaCopiedSet.has(al.estudiante_id) ? 'btn btn-wa btn-sm copied-once' : 'btn btn-wa btn-sm';
+        const copiedTxt = courseWaCopiedSet.has(al.estudiante_id) ? '✓ WA' : '💬 WA';
+
+        return `
+          <div class="hl-row">
+            <div style="font-size:1rem; min-width:26px; text-align:center;">${prefix}</div>
+            <div class="hl-row-main">
+              <div class="hl-row-name" title="${escapeHtml(al.nombre_completo)}">${escapeHtml(al.nombre_completo)}</div>
+              <div class="hl-row-units">${unitsHtml || 'Sin unidades'}</div>
+            </div>
+            <span class="score-pill ${pillCls}" title="Promedio general">${formatProm(al.promedio)}</span>
+            <button type="button" class="${copiedCls}" onclick="copyStudentCourseWA(${al.estudiante_id}, this)" title="Copiar resultados de este estudiante para WhatsApp">${copiedTxt}</button>
+          </div>
+        `;
+      };
+
+      const bestListEl = document.getElementById('hl-best-list');
+      bestListEl.innerHTML = (topBest.length && activeUnits.length)
+        ? topBest.map((al, i) => renderHlItem(al, i, true)).join('')
+        : '<div style="color:var(--text-muted); font-size:0.82rem; padding:6px;">Sin datos para mostrar.</div>';
+
+      const worstListEl = document.getElementById('hl-worst-list');
+      worstListEl.innerHTML = (topWorst.length && activeUnits.length)
+        ? topWorst.map((al, i) => renderHlItem(al, i, false)).join('')
+        : `<div style="color:#4ade80; font-size:0.82rem; padding:6px;">${activeUnits.length ? '🎉 ¡Ningún estudiante en riesgo!' : 'Sin datos para mostrar.'}</div>`;
+
+      // 3. Tabla Completa Filtrada y Ordenada
+      const sortMode = document.getElementById('course-sort-sel').value;
+      const filterMode = document.getElementById('course-filter-sel').value;
+
+      let rows = [...evaluated];
+      if (filterMode === 'best') {
+        const bestIds = new Set(topBest.map(a => a.estudiante_id));
+        rows = rows.filter(a => bestIds.has(a.estudiante_id));
+      } else if (filterMode === 'worst') {
+        const worstIds = new Set(topWorst.map(a => a.estudiante_id));
+        rows = rows.filter(a => worstIds.has(a.estudiante_id));
+      }
+
+      if (sortMode === 'best') {
+        rows.sort((a, b) => a.rank - b.rank);
+      } else if (sortMode === 'worst') {
+        rows.sort((a, b) => {
+          if (a.promedio !== b.promedio) return a.promedio - b.promedio;
+          if (b.reprobadas.length !== a.reprobadas.length) return b.reprobadas.length - a.reprobadas.length;
+          return (a.nombre_completo || '').localeCompare(b.nombre_completo || '');
+        });
+      } else {
+        rows.sort((a, b) => (a.numero_lista || 999) - (b.numero_lista || 999));
+      }
+
+      const thead = document.getElementById('course-table-head');
+      const tbody = document.getElementById('course-table-body');
+
+      let headHtml = `<tr>
+        <th style="width:52px; text-align:center;">Rank</th>
+        <th style="width:46px;">No.</th>
+        <th style="width:105px;">Matrícula</th>
+        <th>Nombre del Alumno</th>`;
+      activeUnits.forEach(u => {
+        headHtml += `<th style="text-align:center;" title="${escapeHtml(u.nombre)}">Unidad ${u.numero}</th>`;
+      });
+      headHtml += `
+        <th style="text-align:center;">Promedio</th>
+        <th style="text-align:center;">Estatus</th>
+        <th style="text-align:center; width:125px;">WhatsApp</th>
+      </tr>`;
+      thead.innerHTML = headHtml;
+
+      tbody.innerHTML = '';
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="${activeUnits.length + 7}" style="text-align:center; color:var(--text-muted); padding:24px;">No hay estudiantes que coincidan con el filtro seleccionado.</td></tr>`;
+        return;
+      }
+
+      rows.forEach(al => {
+        const tr = document.createElement('tr');
+        const rankBadge = al.rank <= 3 ? medals[al.rank - 1] : `#${al.rank}`;
+        let cells = `
+          <td style="text-align:center; font-weight:700;">${rankBadge}</td>
+          <td style="color:var(--text-dim);">${al.numero_lista || '—'}</td>
+          <td style="font-family:monospace; color:var(--text-muted);">${escapeHtml(al.matricula)}</td>
+          <th scope="row">${escapeHtml(al.nombre_completo)}</th>
+        `;
+
+        al.scores.forEach(s => {
+          const cls = s.val >= COURSE_MIN_PASS ? 'score-pill-pass' : 'score-pill-fail';
+          const sdBadge = s.alerta_80
+            ? `<span class="sd-badge" style="margin-left:4px;" title="Asistencia < 80% en Unidad ${s.numero}">SD</span>`
+            : '';
+          cells += `<td style="text-align:center;"><span class="score-pill ${cls}">${s.val}</span>${sdBadge}</td>`;
+        });
+
+        const promCls = al.aprobadoTodo ? 'score-pill-pass' : (al.promedio >= COURSE_MIN_PASS ? 'score-pill-mid' : 'score-pill-fail');
+        const statusHtml = !activeUnits.length
+          ? '<span style="color:var(--text-dim);">—</span>'
+          : (al.aprobadoTodo
+            ? `<span class="status-chip status-chip-ok">✅ Aprobado</span>`
+            : `<span class="status-chip status-chip-risk" title="Reprobadas: ${al.reprobadas.map(r => 'U' + r.numero).join(', ')}">⚠️ ${al.reprobadas.length} reprob.</span>`);
+
+        const copied = courseWaCopiedSet.has(al.estudiante_id);
+        const waBtnCls = copied ? 'btn btn-wa btn-sm copied-once' : 'btn btn-wa btn-sm';
+        const waBtnTxt = copied ? '✓ Copiado' : '💬 Copiar';
+
+        cells += `
+          <td style="text-align:center;"><span class="score-pill ${promCls}" style="font-size:0.88rem;">${formatProm(al.promedio)}</span></td>
+          <td style="text-align:center;">${statusHtml}</td>
+          <td style="text-align:center;">
+            <button type="button" class="${waBtnCls}" onclick="copyStudentCourseWA(${al.estudiante_id}, this)" title="Copiar calificación de este estudiante formateada para WhatsApp">${waBtnTxt}</button>
+          </td>
+        `;
+        tr.innerHTML = cells;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function buildStudentWAMessage(al, curso) {
+      const lines = [
+        `📊 *Resultados — ${curso.materia_nombre} (${curso.grupo_codigo})*`,
+        `👤 *${al.nombre_completo}* (${al.matricula})`,
+        ''
+      ];
+      al.scores.forEach(s => {
+        const icon = s.val >= COURSE_MIN_PASS ? '✅' : '⚠️';
+        const sdTxt = s.alerta_80 ? ' [SD <80% asist.]' : '';
+        lines.push(`• Unidad ${s.numero}: *${s.val}* ${icon}${sdTxt}`);
+      });
+      lines.push('');
+      if (al.aprobadoTodo) {
+        lines.push(`🏆 *Promedio: ${formatProm(al.promedio)}* — ✅ Aprobado`);
+      } else if (al.reprobadas.length > 0) {
+        const repTxt = al.reprobadas.map(r => `U${r.numero}`).join(', ');
+        lines.push(`📌 *Promedio: ${formatProm(al.promedio)}* — ⚠️ Pendiente: ${repTxt}`);
+      } else {
+        lines.push(`📌 *Promedio: ${formatProm(al.promedio)}*`);
+      }
+      return lines.join('\n');
+    }
+
+    function copyStudentCourseWA(estId, btnEl) {
+      const m = computeCourseMetrics();
+      if (!m || !m.activeUnits.length) {
+        showToast('Selecciona al menos una unidad para copiar resultados', 'error');
+        return;
+      }
+      const al = m.evaluated.find(a => a.estudiante_id === estId);
+      if (!al) return;
+
+      const msg = buildStudentWAMessage(al, m.curso);
+      courseWaCopiedSet.add(estId);
+      copyText(msg, `✓ Resultado de ${al.nombre_completo} copiado para WhatsApp`);
+
+      if (btnEl) {
+        const prev = btnEl.textContent;
+        btnEl.textContent = '✓ ¡Copiado!';
+        btnEl.classList.add('copied-once');
+        setTimeout(() => {
+          btnEl.textContent = prev.includes('Copiar') ? '✓ Copiado' : '✓ WA';
+        }, 1200);
+      }
+    }
+
+    function buildGroupWALines(list, title, curso, useMedals) {
+      const medals = ['🥇', '🥈', '🥉'];
+      const lines = [
+        title,
+        `📚 *${curso.materia_nombre}* • Grupo *${curso.grupo_codigo}*`,
+        ''
+      ];
+      list.forEach((al, idx) => {
+        const prefix = useMedals ? (medals[idx] || `${idx + 1}.`) : `${idx + 1}.`;
+        const unitsStr = al.scores.map(s => `U${s.numero}: ${s.val}${s.val < COURSE_MIN_PASS ? '⚠️' : ''}`).join(' | ');
+        lines.push(`${prefix} *${al.nombre_completo}* — Prom: *${formatProm(al.promedio)}* (${unitsStr})`);
+      });
+      return lines.join('\n');
+    }
+
+    function copyCourseBestWA() {
+      const m = computeCourseMetrics();
+      if (!m || !m.topBest.length || !m.activeUnits.length) {
+        showToast('No hay datos para copiar', 'error');
+        return;
+      }
+      const msg = buildGroupWALines(m.topBest, `🏆 *TOP ${m.topBest.length} MEJORES ESTUDIANTES*`, m.curso, true);
+      copyText(msg, `✓ Top ${m.topBest.length} mejores estudiantes copiado para WhatsApp`);
+    }
+
+    function copyCourseWorstWA() {
+      const m = computeCourseMetrics();
+      if (!m || !m.topWorst.length || !m.activeUnits.length) {
+        showToast('No hay estudiantes en riesgo o datos para copiar', 'error');
+        return;
+      }
+      const titulo = m.topVal === 'all_risk'
+        ? `⚠️ *ESTUDIANTES EN RIESGO (${m.topWorst.length})*`
+        : `⚠️ *ESTUDIANTES CON MENOR DESEMPEÑO (TOP ${m.topWorst.length})*`;
+      const msg = buildGroupWALines(m.topWorst, titulo, m.curso, false);
+      copyText(msg, `✓ Lista de menor desempeño (${m.topWorst.length}) copiada para WhatsApp`);
+    }
+
+    function copyCourseAllWA() {
+      const m = computeCourseMetrics();
+      if (!m || !m.evaluated.length || !m.activeUnits.length) {
+        showToast('No hay datos para copiar', 'error');
+        return;
+      }
+      const sortMode = document.getElementById('course-sort-sel').value;
+      const list = [...m.evaluated];
+      if (sortMode === 'best') list.sort((a, b) => a.rank - b.rank);
+      else if (sortMode === 'worst') list.sort((a, b) => a.promedio - b.promedio);
+      else list.sort((a, b) => (a.numero_lista || 999) - (b.numero_lista || 999));
+
+      const msg = buildGroupWALines(list, `📊 *CONCENTRADO DE CALIFICACIONES*`, m.curso, sortMode === 'best');
+      copyText(msg, `✓ Concentrado completo (${list.length} alumnos) copiado para WhatsApp`);
+    }
+
+    function copyCourseTSV() {
+      const m = computeCourseMetrics();
+      if (!m || !m.evaluated.length || !m.activeUnits.length) {
+        showToast('No hay datos para copiar', 'error');
+        return;
+      }
+      const sortMode = document.getElementById('course-sort-sel').value;
+      const list = [...m.evaluated];
+      if (sortMode === 'best') list.sort((a, b) => a.rank - b.rank);
+      else if (sortMode === 'worst') list.sort((a, b) => a.promedio - b.promedio);
+      else list.sort((a, b) => (a.numero_lista || 999) - (b.numero_lista || 999));
+
+      const headers = ['Rank', 'No.', 'Matrícula', 'Nombre', ...m.activeUnits.map(u => `Unidad ${u.numero}`), 'Promedio', 'Estatus'];
+      const lines = [headers.join('\t')];
+      list.forEach(al => {
+        const estatus = al.aprobadoTodo ? 'Aprobado' : `${al.reprobadas.length} reprobada(s)`;
+        lines.push([
+          al.rank,
+          al.numero_lista || '',
+          al.matricula,
+          al.nombre_completo,
+          ...al.scores.map(s => s.val),
+          formatProm(al.promedio),
+          estatus
+        ].join('\t'));
+      });
+      copyText(lines.join('\n'), '✓ Concentrado copiado en formato tabla (Excel/Sheets)');
     }
 
     // =========================================================================

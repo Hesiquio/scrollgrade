@@ -4,6 +4,13 @@
 
 ---
 
+## Novedades en v2.7
+
+- **Concentrado Final de Materia (`🏆 Concentrado`) — Mejores, Peores y Copiado para WhatsApp**:
+  - Nueva pestaña a nivel de materia completa que reúne **solo la calificación total de cada unidad** (`Unidad 1, Unidad 2, ...`) junto con el **Promedio General** y el estatus (`✅ Aprobado` o `⚠️ N reprob.`).
+  - Panel doble destacado con **🏆 Mejores Estudiantes** y **⚠️ Menor Desempeño / En Riesgo** (`Top 3`, `Top 5`, `Top 10` o `Todos en riesgo < 70`), además de tarjetas KPI del grupo y selección rápida de qué unidades incluir (excluyendo automáticamente unidades vacías).
+  - **Botón `💬 Copiar` por estudiante** directamente en la lista y tarjetas para pegar sus resultados por unidad formateados con negritas e íconos en **WhatsApp** (marcando con `✓ Copiado` a quienes ya enviaste durante la sesión), más copiado grupal de **Mejores**, **Peores / En Riesgo**, **Lista Completa (WhatsApp)** y **Tabla (Excel/TSV)**.
+
 ## Novedades en v2.6
 
 - **Exportador CSV Directo para Moodle (`📤 Exportar CSV Moodle`)**:

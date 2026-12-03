@@ -131,6 +131,10 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 unidad_id = int(query.get('unidad_id', [0])[0])
                 self.handle_api_resumen_unidad(unidad_id)
                 return
+            elif path == '/api/concentrado_curso':
+                curso_id = int(query.get('curso_id', [0])[0])
+                self.handle_api_concentrado_curso(curso_id)
+                return
             elif path == '/api/asistencias':
                 unidad_id = int(query.get('unidad_id', [0])[0])
                 self.handle_api_asistencias(unidad_id)
@@ -1442,6 +1446,169 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             'fechas_sugeridas': fechas_sugeridas,
             'total_puntos_posibles': total_puntos_posibles,
             'alumnos': resumen_alumnos
+        })
+
+    def handle_api_concentrado_curso(self, curso_id):
+        conn = get_connection()
+        cur = conn.cursor()
+
+        cur.execute("""
+            SELECT
+                c.id, c.grupo_id, c.materia_id, c.docente_id,
+                COALESCE(c.periodo, g.periodo, '') as periodo,
+                g.codigo as grupo_codigo,
+                m.nombre as materia_nombre,
+                m.codigo as materia_codigo,
+                d.nombre as docente_nombre
+            FROM cursos c
+            JOIN grupos g ON c.grupo_id = g.id
+            JOIN materias m ON c.materia_id = m.id
+            JOIN docentes d ON c.docente_id = d.id
+            WHERE c.id = ?
+        """, (curso_id,))
+        curso = cur.fetchone()
+        if not curso:
+            conn.close()
+            self.send_json({'error': 'Curso no encontrado'}, status=404)
+            return
+
+        cur.execute("""
+            SELECT
+                id, numero, nombre,
+                COALESCE(asistencia_puntos, 0) as asistencia_puntos,
+                COALESCE(asistencia_regla, 'proporcional') as asistencia_regla
+            FROM unidades
+            WHERE curso_id = ?
+            ORDER BY numero ASC, id ASC
+        """, (curso_id,))
+        unidades = [dict(u) for u in cur.fetchall()]
+
+        cur.execute("""
+            SELECT e.id as estudiante_id, ge.numero_lista, e.matricula, e.nombre_completo
+            FROM grupo_estudiantes ge
+            JOIN estudiantes e ON ge.estudiante_id = e.id
+            WHERE ge.grupo_id = ?
+            ORDER BY ge.numero_lista ASC, e.nombre_completo ASC
+        """, (curso['grupo_id'],))
+        alumnos = [dict(a) for a in cur.fetchall()]
+
+        u_ids = [u['id'] for u in unidades]
+        tareas_por_u = {uid: [] for uid in u_ids}
+        entregas_map = {}
+        unidades_con_calif = set()
+
+        if u_ids:
+            ph_u = ','.join('?' for _ in u_ids)
+            cur.execute(
+                f"SELECT id, unidad_id, puntos_maximos FROM tareas WHERE unidad_id IN ({ph_u}) ORDER BY id ASC",
+                u_ids
+            )
+            all_tareas = [dict(t) for t in cur.fetchall()]
+            t_to_u = {}
+            for t in all_tareas:
+                tareas_por_u[t['unidad_id']].append(t)
+                t_to_u[t['id']] = t['unidad_id']
+
+            if all_tareas:
+                t_ids = [t['id'] for t in all_tareas]
+                ph_t = ','.join('?' for _ in t_ids)
+                cur.execute(
+                    f"SELECT tarea_id, estudiante_id, calificacion FROM entregas WHERE tarea_id IN ({ph_t})",
+                    t_ids
+                )
+                for row in cur.fetchall():
+                    if row['calificacion'] is not None:
+                        entregas_map[(row['tarea_id'], row['estudiante_id'])] = float(row['calificacion'])
+                        unidades_con_calif.add(t_to_u[row['tarea_id']])
+
+        sesiones_por_u = {uid: [] for uid in u_ids}
+        asist_map = {}
+        if u_ids:
+            ph_u = ','.join('?' for _ in u_ids)
+            cur.execute(
+                f"SELECT id, unidad_id FROM sesiones_asistencia WHERE unidad_id IN ({ph_u}) ORDER BY orden ASC, id ASC",
+                u_ids
+            )
+            all_ses = [dict(s) for s in cur.fetchall()]
+            for s in all_ses:
+                sesiones_por_u[s['unidad_id']].append(s['id'])
+
+            if all_ses:
+                s_ids = [s['id'] for s in all_ses]
+                ph_s = ','.join('?' for _ in s_ids)
+                cur.execute(
+                    f"SELECT sesion_id, estudiante_id, estado FROM asistencias WHERE sesion_id IN ({ph_s})",
+                    s_ids
+                )
+                for row in cur.fetchall():
+                    asist_map[(row['sesion_id'], row['estudiante_id'])] = row['estado']
+
+        conn.close()
+
+        unidades_meta = []
+        for u in unidades:
+            uid = u['id']
+            t_list = tareas_por_u[uid]
+            s_list = sesiones_por_u[uid]
+            asist_pts = float(u['asistencia_puntos'] or 0.0)
+            tiene_datos = (uid in unidades_con_calif) or (asist_pts > 0 and len(s_list) > 0)
+            unidades_meta.append({
+                'id': uid,
+                'numero': u['numero'],
+                'nombre': u['nombre'] or f"Unidad {u['numero']}",
+                'total_tareas': len(t_list),
+                'total_sesiones': len(s_list),
+                'asistencia_puntos': asist_pts,
+                'total_puntos_posibles': round(sum((t['puntos_maximos'] or 0) for t in t_list) + asist_pts, 2),
+                'tiene_datos': tiene_datos,
+            })
+
+        alumnos_out = []
+        for al in alumnos:
+            est_id = al['estudiante_id']
+            notas_unidades = {}
+            for u in unidades:
+                uid = u['id']
+                t_list = tareas_por_u[uid]
+                s_list = sesiones_por_u[uid]
+                asist_pts = float(u['asistencia_puntos'] or 0.0)
+                asist_regla = u['asistencia_regla'] or 'proporcional'
+
+                suma = 0.0
+                for t in t_list:
+                    val = entregas_map.get((t['id'], est_id))
+                    if val is not None:
+                        suma += val
+
+                estados_al = [asist_map.get((sid, est_id), 'P') for sid in s_list]
+                asist_stats = calcular_puntaje_asistencia(estados_al, len(s_list), asist_pts, asist_regla)
+                if asist_pts > 0 and len(s_list) > 0:
+                    suma += asist_stats['puntos']
+
+                suma_exacta = round(suma, 2)
+                total_int = int(Decimal(str(suma_exacta)).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+                alerta_80 = bool(len(s_list) > 0 and asist_stats['alerta_80'])
+                total_sd = 0 if alerta_80 else total_int
+
+                notas_unidades[str(uid)] = {
+                    'total': total_int,
+                    'total_sd': total_sd,
+                    'alerta_80': alerta_80,
+                    'porcentaje_asistencia': asist_stats['porcentaje'],
+                }
+
+            alumnos_out.append({
+                'estudiante_id': est_id,
+                'numero_lista': al['numero_lista'],
+                'matricula': al['matricula'],
+                'nombre_completo': al['nombre_completo'],
+                'unidades': notas_unidades,
+            })
+
+        self.send_json({
+            'curso': dict(curso),
+            'unidades': unidades_meta,
+            'alumnos': alumnos_out,
         })
 
     # ------------------------------------------------------------------
