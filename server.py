@@ -154,6 +154,11 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             if m_grp_est:
                 self.handle_get_grupo_estudiantes(int(m_grp_est.group(1)))
                 return
+
+            m_ent_file = re.match(r'^/api/tareas/(\d+)/estudiantes/(\d+)/archivo$', path)
+            if m_ent_file:
+                self.handle_download_entrega_archivo(int(m_ent_file.group(1)), int(m_ent_file.group(2)), query)
+                return
         except Exception as e:
             self.send_json({'error': str(e)}, status=500)
             return
@@ -1154,6 +1159,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 e.matricula,
                 e.nombre_completo,
                 COALESCE(ent.id, 0) as entrega_id,
+                COALESCE(ent.moodle_folder, '') as moodle_folder,
                 ent.pdf_filename,
                 COALESCE(ent.total_paginas, 0) as total_paginas,
                 ent.calificacion,
@@ -1175,14 +1181,29 @@ class CalificadorHandler(BaseHTTPRequestHandler):
         calificados_count = 0
         entregados_count = 0
 
+        tarea_storage = os.path.join(STORAGE_DIR, f'tarea_{tarea_id}')
+
         for r in cur.fetchall():
             item = dict(r)
             est_id = item['estudiante_id']
             tot_p = item['total_paginas'] or 0
+            folder = item.get('moodle_folder') or ''
+
+            # Listar archivos originales en storage para descarga directa (útil para .docx/.pptx/.py/.mp4/.pbix)
+            orig_files = self._listar_archivos_entrega(tarea_storage, folder, item.get('pdf_filename') or '')
+            archivos_originales = [
+                {
+                    'name': fn,
+                    'url': f'/api/tareas/{tarea_id}/estudiantes/{est_id}/archivo?name={quote(fn)}'
+                }
+                for fn in orig_files
+            ]
 
             pages = []
             if tot_p > 0 and item['estado'] != 'no_entrego':
                 pages = [f'/static/renders/tarea_{tarea_id}/est_{est_id}/page_{p:03d}.png' for p in range(1, tot_p + 1)]
+                entregados_count += 1
+            elif archivos_originales and item['estado'] != 'no_entrego':
                 entregados_count += 1
             elif item['estado'] == 'no_entrego' and item['calificacion'] is None:
                 item['calificacion'] = 0.0
@@ -1202,6 +1223,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 item['asistencia_resumen'] = ''
 
             item['pages'] = pages
+            item['archivos_originales'] = archivos_originales
             item['orden_subida'] = None
             item['duplicado_grupo'] = None
             estudiantes.append(item)
@@ -1250,6 +1272,91 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             },
             'estudiantes': estudiantes
         })
+
+    def _listar_archivos_entrega(self, tarea_storage, moodle_folder, pdf_filename=''):
+        if not os.path.isdir(tarea_storage) or not moodle_folder or moodle_folder in ('NO_ENTREGO', 'MOODLE_IMPORT'):
+            return []
+        expected_names = [p.strip() for p in (pdf_filename or '').split(' + ') if p.strip()]
+        cand = os.path.join(tarea_storage, moodle_folder)
+        found = []
+        if os.path.isdir(cand):
+            for root, dirs, files in os.walk(cand):
+                dirs[:] = [d for d in dirs if not d.startswith('.') and d != '__MACOSX']
+                for f in sorted(files):
+                    if not f.startswith('.') and not f.startswith('._') and f.lower() not in ('thumbs.db', 'desktop.ini'):
+                        found.append(f)
+        elif os.path.isfile(cand):
+            found.append(os.path.basename(cand))
+        elif expected_names:
+            for nm in expected_names:
+                fp = os.path.join(tarea_storage, nm)
+                if os.path.isfile(fp):
+                    found.append(nm)
+        return found
+
+    def _resolver_ruta_archivo_entrega(self, tarea_id, estudiante_id, req_name):
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT moodle_folder, pdf_filename FROM entregas WHERE tarea_id = ? AND estudiante_id = ?",
+            (tarea_id, estudiante_id)
+        )
+        row = cur.fetchone()
+        conn.close()
+        if not row:
+            return None
+        folder = row['moodle_folder'] or ''
+        if not folder or folder in ('NO_ENTREGO', 'MOODLE_IMPORT'):
+            return None
+
+        tarea_storage = os.path.realpath(os.path.join(STORAGE_DIR, f'tarea_{tarea_id}'))
+        if not os.path.isdir(tarea_storage):
+            return None
+
+        target_name = os.path.basename(req_name or '').strip()
+        cand = os.path.realpath(os.path.join(tarea_storage, folder))
+        if not cand.startswith(tarea_storage):
+            return None
+
+        if os.path.isfile(cand):
+            if not target_name or os.path.basename(cand) == target_name:
+                return cand
+            return None
+
+        if os.path.isdir(cand):
+            for root, dirs, files in os.walk(cand):
+                dirs[:] = [d for d in dirs if not d.startswith('.') and d != '__MACOSX']
+                for f in sorted(files):
+                    if f.startswith('.') or f.startswith('._'):
+                        continue
+                    if not target_name or f == target_name:
+                        real_f = os.path.realpath(os.path.join(root, f))
+                        if real_f.startswith(tarea_storage) and os.path.isfile(real_f):
+                            return real_f
+        return None
+
+    def handle_download_entrega_archivo(self, tarea_id, estudiante_id, query):
+        req_name = unquote(query.get('name', [''])[0])
+        filepath = self._resolver_ruta_archivo_entrega(tarea_id, estudiante_id, req_name)
+        if not filepath or not os.path.isfile(filepath):
+            self.send_json({'error': 'Archivo de entrega no encontrado'}, status=404)
+            return
+
+        out_name = os.path.basename(filepath)
+        mime_type, _ = mimetypes.guess_type(filepath)
+        if not mime_type:
+            mime_type = 'application/octet-stream'
+
+        with open(filepath, 'rb') as f:
+            file_bytes = f.read()
+
+        self.send_response(200)
+        self.send_header('Content-Type', mime_type)
+        self.send_header('Content-Length', str(len(file_bytes)))
+        self.send_header('Content-Disposition', f'attachment; filename="{out_name}"')
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(file_bytes)
 
     def handle_calificar_masivo(self, tarea_id, body):
         """

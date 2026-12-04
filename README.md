@@ -6,6 +6,9 @@
 
 ## Novedades en v2.8
 
+- **Soporte Multi-Formato en Entregas ZIP (PDF, Imágenes, Office, Código y Binarios)**:
+  - Además de `.pdf`, ahora procesa automáticamente **imágenes** (`.jpg`, `.png`, `.webp`, `.bmp`, `.gif` con autocorrección EXIF de celular), **documentos, presentaciones y hojas de cálculo** (`.docx`, `.doc`, `.odt`, `.rtf`, `.pptx`, `.ppt`, `.odp`, `.xlsx`, `.xls`, `.ods` vía LibreOffice headless por lote + extracción de autor interno), y **archivos de texto/código** (`.py`, `.sql`, `.java`, `.c`, `.cpp`, `.js`, `.html`, `.css`, `.txt`, `.pro`, etc.) para revisarlos directo en el **Feed** y en **Flow Deck**.
+  - Muestra badge visual por formato (`📄 PDF`, `🖼️ JPG`, `📝 DOCX`, `📊 PPTX`, `📗 XLSX`, `💻 PY`) resaltando entregas que no sean PDF, conserva el enlace **`⬇️ Original`** para abrir el archivo nativo, y registra también archivos no renderizables (`.pbix`, `.mp4`, `.rar`, `.pkt`) con botón directo de descarga en lugar de marcarlos como *"Sin entrega"*.
 - **Reporte de Unidades No Acreditadas / 2da Oportunidad (`🚨 Reprobados / 2da Oport.`)**:
   - Desde **`🏆 Concentrado`**, genera la lista exacta en el formato institucional (`MATRÍCULA | NOMBRE DEL/DE LA ESTUDIANTE | ASIGNATURA | UNIDAD(ES) NO ACREDITADA(S) [U1, U2, ...] | GRUPO | OBSERVACIÓN`).
   - Marca automáticamente **`NO TIENE DERECHO`** (por asistencia `< 80%` global o por unidad, configurable) y al hacer clic en **`📋 Copiar Celdas para Excel`** pega las columnas exactas **ya resaltadas en rojo** en Excel / Google Sheets / LibreOffice (además de opción de copiado para **WhatsApp**).

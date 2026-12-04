@@ -6,11 +6,30 @@ import time
 import shutil
 import hashlib
 import zipfile
+import tempfile
+import textwrap
 import subprocess
 from datetime import datetime
 import xml.etree.ElementTree as ET
 import openpyxl
+try:
+    from PIL import Image, ImageOps, ImageDraw, ImageFont
+except ImportError:
+    Image = None
+    ImageOps = None
+    ImageDraw = None
+    ImageFont = None
 from db import get_connection, init_db
+
+EXT_PDF = {'.pdf'}
+EXT_IMAGE = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff'}
+EXT_OFFICE = {'.docx', '.doc', '.odt', '.rtf', '.pptx', '.ppt', '.odp', '.xlsx', '.xls', '.ods'}
+EXT_TEXT_CODE = {
+    '.txt', '.md', '.py', '.java', '.c', '.cpp', '.h', '.hpp', '.cs',
+    '.js', '.ts', '.jsx', '.tsx', '.html', '.htm', '.css', '.sql',
+    '.pl', '.pro', '.json', '.xml', '.yaml', '.yml', '.sh', '.bat', '.csv'
+}
+IGNORED_SYSTEM_FILES = {'thumbs.db', 'desktop.ini', '.ds_store'}
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STORAGE_DIR = os.path.join(BASE_DIR, 'storage')
@@ -246,14 +265,51 @@ def _parse_pdfinfo_date(raw_str):
     return ''
 
 
-def _extraer_meta_pdf(pdf_paths):
+def _extraer_autor_office(file_path):
     """
-    Calcula hash SHA-256 combinado de los PDFs de una entrega y extrae Author / ModDate / CreationDate vía pdfinfo.
+    Extrae el autor interno (creator / lastModifiedBy) de archivos Office (.docx/.pptx/.xlsx)
+    u OpenDocument (.odt/.odp/.ods) sin dependencias externas.
+    """
+    ext = os.path.splitext(file_path)[1].lower()
+    if ext not in ('.docx', '.pptx', '.xlsx', '.odt', '.odp', '.ods'):
+        return ''
+    try:
+        if not zipfile.is_zipfile(file_path):
+            return ''
+        with zipfile.ZipFile(file_path, 'r') as zf:
+            names = set(zf.namelist())
+            if 'docProps/core.xml' in names:
+                root = ET.fromstring(zf.read('docProps/core.xml'))
+                for tag in (
+                    '{http://purl.org/dc/elements/1.1/}creator',
+                    '{http://schemas.openxmlformats.org/package/2006/metadata/core-properties}lastModifiedBy',
+                ):
+                    el = root.find(tag)
+                    if el is not None and (el.text or '').strip():
+                        return el.text.strip()[:120]
+            if 'meta.xml' in names:
+                root = ET.fromstring(zf.read('meta.xml'))
+                for tag in (
+                    './/{urn:oasis:names:tc:opendocument:xmlns:meta:1.0}initial-creator',
+                    './/{http://purl.org/dc/elements/1.1/}creator',
+                ):
+                    el = root.find(tag)
+                    if el is not None and (el.text or '').strip():
+                        return el.text.strip()[:120]
+    except Exception:
+        pass
+    return ''
+
+
+def _extraer_meta_pdf(file_paths):
+    """
+    Calcula hash SHA-256 combinado de los archivos originales de una entrega (PDF, Office, imagen, código, etc.)
+    y extrae Author / ModDate / CreationDate (vía pdfinfo para PDF o docProps/meta.xml para Office).
     """
     h = hashlib.sha256()
     autor = ''
     fecha_pdf = ''
-    for idx, p in enumerate(pdf_paths):
+    for p in file_paths:
         if not os.path.isfile(p):
             continue
         with open(p, 'rb') as f:
@@ -262,7 +318,8 @@ def _extraer_meta_pdf(pdf_paths):
                 if not chunk:
                     break
                 h.update(chunk)
-        if idx == 0:
+        ext = os.path.splitext(p)[1].lower()
+        if not autor and ext == '.pdf':
             try:
                 res = subprocess.run(['pdfinfo', p], capture_output=True, text=True, timeout=5)
                 if res.returncode == 0:
@@ -275,14 +332,189 @@ def _extraer_meta_pdf(pdf_paths):
                             mod_d = _parse_pdfinfo_date(ln.split(':', 1)[1].strip())
                         elif ln.startswith('CreationDate:'):
                             cre_d = _parse_pdfinfo_date(ln.split(':', 1)[1].strip())
-                    fecha_pdf = mod_d or cre_d
+                    if not fecha_pdf:
+                        fecha_pdf = mod_d or cre_d
             except Exception:
                 pass
+        elif not autor and ext in EXT_OFFICE:
+            autor = _extraer_autor_office(p)
     return {
-        'pdf_hash': h.hexdigest() if pdf_paths else '',
+        'pdf_hash': h.hexdigest() if file_paths else '',
         'pdf_autor': autor,
         'fecha_pdf': fecha_pdf,
     }
+
+
+def _renderizar_imagen_a_png(img_path, out_png_path, max_width=1650):
+    """
+    Convierte una imagen entregada por el estudiante (JPG/PNG/WEBP/BMP/GIF/TIFF) a PNG
+    corrigiendo la orientación EXIF (fotos de celular) y usando fondo blanco si tiene transparencia.
+    """
+    if Image is None:
+        return False
+    try:
+        with Image.open(img_path) as im:
+            im = ImageOps.exif_transpose(im)
+            if im.mode in ('RGBA', 'LA') or (im.mode == 'P' and 'transparency' in im.info):
+                rgba = im.convert('RGBA')
+                bg = Image.new('RGB', rgba.size, (255, 255, 255))
+                bg.paste(rgba, mask=rgba.split()[-1])
+                im = bg
+            elif im.mode != 'RGB':
+                im = im.convert('RGB')
+
+            w, h = im.size
+            if w > max_width:
+                new_h = max(1, int(round(h * (max_width / float(w)))))
+                im = im.resize((max_width, new_h), Image.Resampling.LANCZOS)
+            im.save(out_png_path, format='PNG', optimize=True)
+        return os.path.isfile(out_png_path)
+    except Exception:
+        return False
+
+
+def _convertir_office_lote_a_pdf(office_items):
+    """
+    Convierte en lote todos los archivos Office (.docx/.pptx/.xlsx/.odt/.odp/.ods/.doc/.ppt/.xls/.rtf)
+    a PDF usando una sola instancia de LibreOffice headless con perfil temporal aislado.
+    office_items: lista de rutas absolutas a archivos Office.
+    Retorna (mapa { abs_path: pdf_path }, temp_dir_para_limpiar).
+    """
+    lo_bin = shutil.which('libreoffice') or shutil.which('soffice')
+    if not lo_bin or not office_items:
+        return {}, None
+
+    work_dir = tempfile.mkdtemp(prefix='sg_office_')
+    staging_dir = os.path.join(work_dir, 'in')
+    out_dir = os.path.join(work_dir, 'out')
+    profile_dir = os.path.join(work_dir, 'lo_profile')
+    os.makedirs(staging_dir, exist_ok=True)
+    os.makedirs(out_dir, exist_ok=True)
+    os.makedirs(profile_dir, exist_ok=True)
+
+    # Nombres únicos para evitar colisiones si dos alumnos subieron "Tarea1.docx"
+    staged_map = []  # (orig_abs_path, staged_path, expected_pdf_path)
+    for idx, orig_path in enumerate(office_items, 1):
+        ext = os.path.splitext(orig_path)[1].lower()
+        stem = f'doc_{idx:04d}'
+        staged_path = os.path.join(staging_dir, stem + ext)
+        try:
+            os.symlink(orig_path, staged_path)
+        except Exception:
+            shutil.copy2(orig_path, staged_path)
+        staged_map.append((orig_path, staged_path, os.path.join(out_dir, stem + '.pdf')))
+
+    env_flag = f'-env:UserInstallation=file://{profile_dir}'
+    cmd_batch = [lo_bin, env_flag, '--headless', '--norestore', '--convert-to', 'pdf', '--outdir', out_dir] + [s for _, s, _ in staged_map]
+    try:
+        subprocess.run(cmd_batch, capture_output=True, text=True, timeout=max(90, len(staged_map) * 12))
+    except Exception:
+        pass
+
+    result = {}
+    faltantes = []
+    for orig_path, staged_path, pdf_path in staged_map:
+        if os.path.isfile(pdf_path) and os.path.getsize(pdf_path) > 0:
+            result[orig_path] = pdf_path
+        else:
+            faltantes.append((orig_path, staged_path, pdf_path))
+
+    # Fallback individual solo para archivos que hayan fallado en el lote
+    for orig_path, staged_path, pdf_path in faltantes:
+        try:
+            subprocess.run(
+                [lo_bin, env_flag, '--headless', '--norestore', '--convert-to', 'pdf', '--outdir', out_dir, staged_path],
+                capture_output=True, text=True, timeout=45
+            )
+            if os.path.isfile(pdf_path) and os.path.getsize(pdf_path) > 0:
+                result[orig_path] = pdf_path
+        except Exception:
+            pass
+
+    return result, work_dir
+
+
+def _cargar_fuente_mono(size=18):
+    if ImageFont is None:
+        return None
+    candidates = [
+        '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',
+        '/usr/share/fonts/TTF/DejaVuSansMono.ttf',
+        '/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf',
+        '/usr/share/fonts/liberation/LiberationMono-Regular.ttf',
+    ]
+    for path in candidates:
+        if os.path.isfile(path):
+            try:
+                return ImageFont.truetype(path, size)
+            except Exception:
+                pass
+    return ImageFont.load_default()
+
+
+def _renderizar_texto_a_pngs(txt_path, out_dir, prefix, max_pages=15):
+    """
+    Renderiza un archivo de texto plano o código fuente (.py, .sql, .java, .txt, etc.)
+    en páginas PNG limpias y legibles para el Feed y Flow Deck.
+    """
+    if Image is None or ImageDraw is None:
+        return []
+    try:
+        raw_bytes = open(txt_path, 'rb').read(400_000)
+        try:
+            content = raw_bytes.decode('utf-8')
+        except UnicodeDecodeError:
+            content = raw_bytes.decode('latin-1', errors='replace')
+    except Exception:
+        return []
+
+    content = content.replace('\r\n', '\n').replace('\r', '\n').replace('\t', '    ')
+    raw_lines = content.split('\n')
+
+    wrapped = []
+    for ln_no, line in enumerate(raw_lines, 1):
+        chunks = textwrap.wrap(line, width=92, replace_whitespace=False, drop_whitespace=False) or ['']
+        for c_idx, ch in enumerate(chunks):
+            num_lbl = f"{ln_no:4d} │ " if c_idx == 0 else "     │ "
+            wrapped.append(num_lbl + ch)
+
+    if not wrapped:
+        wrapped = ['   1 │ (Archivo vacío)']
+
+    lines_per_page = 56
+    total_chunks = min(max_pages, max(1, (len(wrapped) + lines_per_page - 1) // lines_per_page))
+    truncated = len(wrapped) > max_pages * lines_per_page
+
+    font_body = _cargar_fuente_mono(17)
+    font_hdr = _cargar_fuente_mono(19)
+    page_w, page_h = 1240, 1650
+    out_paths = []
+    fname = os.path.basename(txt_path)
+
+    for p_idx in range(total_chunks):
+        chunk = wrapped[p_idx * lines_per_page:(p_idx + 1) * lines_per_page]
+        im = Image.new('RGB', (page_w, page_h), (250, 251, 253))
+        draw = ImageDraw.Draw(im)
+
+        # Encabezado limpio
+        draw.rectangle([0, 0, page_w, 64], fill=(238, 242, 247))
+        draw.line([0, 64, page_w, 64], fill=(203, 213, 225), width=2)
+        hdr_txt = f"{fname}   —   Hoja {p_idx + 1} de {total_chunks}"
+        draw.text((34, 20), hdr_txt, fill=(15, 23, 42), font=font_hdr)
+
+        y = 88
+        for ln in chunk:
+            draw.text((30, y), ln, fill=(30, 41, 59), font=font_body)
+            y += 26
+
+        if truncated and p_idx == total_chunks - 1:
+            draw.text((30, page_h - 46), '... (Archivo largo truncado a 15 páginas; usa el botón Descargar para verlo completo)', fill=(180, 83, 9), font=font_body)
+
+        out_p = os.path.join(out_dir, f"{prefix}-{p_idx + 1:03d}.png")
+        im.save(out_p, format='PNG', optimize=True)
+        out_paths.append(out_p)
+
+    return out_paths
 
 
 def _match_student(candidate_text, alumnos):
@@ -357,118 +589,157 @@ def procesar_zip_en_tarea(zip_path, tarea_id):
 
     zip_timestamps = _safe_extract_zip(zip_path, tarea_storage)
 
-    # Descubrir todos los PDFs recursivamente (ignorando basura de macOS)
-    student_pdfs = {}  # est_id -> { 'folder': str, 'pdfs': [(rel_name, abs_path)] }
+    # Descubrir todos los archivos entregados recursivamente (PDF, imágenes, Office, código y otros)
+    student_files = {}  # est_id -> { 'folder': str, 'files': [(rel_name, abs_path)] }
     no_emparejados = []
+    office_to_convert = []
 
     for root, dirs, files in os.walk(tarea_storage):
         dirs[:] = [d for d in dirs if not d.startswith('.') and d != '__MACOSX']
-        pdf_files = sorted([f for f in files if f.lower().endswith('.pdf') and not f.startswith('._')])
-        if not pdf_files:
+        valid_files = sorted([
+            f for f in files
+            if not f.startswith('.') and not f.startswith('._') and f.lower() not in IGNORED_SYSTEM_FILES
+        ])
+        if not valid_files:
             continue
 
         rel_root = os.path.relpath(root, tarea_storage)
         folder_label = '' if rel_root == '.' else rel_root.split(os.sep)[0]
         moodle_name = re.sub(r'_\d+_assignsubmission_file.*', '', folder_label).strip()
 
-        for pdf_file in pdf_files:
-            pdf_path = os.path.join(root, pdf_file)
-            # Primero intentar emparejar por carpeta Moodle, luego por nombre del PDF
+        for fname in valid_files:
+            fpath = os.path.join(root, fname)
+            # Primero intentar emparejar por carpeta Moodle, luego por nombre del archivo
             matched_al, score = _match_student(moodle_name, alumnos) if moodle_name else (None, 0.0)
             if not matched_al:
-                matched_al, score = _match_student(os.path.splitext(pdf_file)[0], alumnos)
+                matched_al, score = _match_student(os.path.splitext(fname)[0], alumnos)
             if not matched_al and rel_root != '.':
                 matched_al, score = _match_student(rel_root, alumnos)
 
             if matched_al:
                 est_id = matched_al['id']
-                if est_id not in student_pdfs:
-                    student_pdfs[est_id] = {
+                if est_id not in student_files:
+                    student_files[est_id] = {
                         'alumno': matched_al,
-                        'folder': folder_label or pdf_file,
-                        'pdfs': []
+                        'folder': folder_label or fname,
+                        'files': []
                     }
-                student_pdfs[est_id]['pdfs'].append((pdf_file, pdf_path))
+                student_files[est_id]['files'].append((fname, fpath))
+                if os.path.splitext(fname)[1].lower() in EXT_OFFICE:
+                    office_to_convert.append(fpath)
             else:
-                no_emparejados.append(os.path.join(rel_root, pdf_file) if rel_root != '.' else pdf_file)
+                no_emparejados.append(os.path.join(rel_root, fname) if rel_root != '.' else fname)
 
     tarea_renders_dir = os.path.join(RENDERS_DIR, f'tarea_{tarea_id}')
     os.makedirs(tarea_renders_dir, exist_ok=True)
 
+    # Convertir en lote todos los documentos/presentaciones/hojas Office con LibreOffice (una sola instancia)
+    office_pdf_map, office_work_dir = _convertir_office_lote_a_pdf(office_to_convert)
+
     entregas_procesadas = 0
     total_paginas_tarea = 0
     alumnos_con_entrega = set()
+    formatos_conteo = {}
 
-    for est_id, info in student_pdfs.items():
-        alumnos_con_entrega.add(est_id)
-        student_render_dir = os.path.join(tarea_renders_dir, f'est_{est_id}')
-        os.makedirs(student_render_dir, exist_ok=True)
+    try:
+        for est_id, info in student_files.items():
+            alumnos_con_entrega.add(est_id)
+            student_render_dir = os.path.join(tarea_renders_dir, f'est_{est_id}')
+            os.makedirs(student_render_dir, exist_ok=True)
 
-        # Limpiar renders previos de este alumno
-        for old_img in glob.glob(os.path.join(student_render_dir, '*.png')):
-            os.remove(old_img)
+            # Limpiar renders previos de este alumno
+            for old_img in glob.glob(os.path.join(student_render_dir, '*.png')):
+                os.remove(old_img)
 
-        page_counter = 0
-        pdf_names = []
-        for idx_pdf, (pdf_name, pdf_path) in enumerate(info['pdfs'], 1):
-            pdf_names.append(pdf_name)
-            prefix = os.path.join(student_render_dir, f'tmp_{idx_pdf:02d}')
-            subprocess.run(['pdftoppm', '-png', '-r', '130', pdf_path, prefix], capture_output=True)
-            generated = sorted(glob.glob(os.path.join(student_render_dir, f'tmp_{idx_pdf:02d}-*.png')))
-            for p_path in generated:
-                page_counter += 1
-                clean_target = os.path.join(student_render_dir, f'page_{page_counter:03d}.png')
-                os.rename(p_path, clean_target)
+            page_counter = 0
+            file_names = []
+            for idx_f, (fname, fpath) in enumerate(info['files'], 1):
+                file_names.append(fname)
+                ext = os.path.splitext(fname)[1].lower()
+                ext_lbl = ext.lstrip('.').upper() or 'BIN'
+                formatos_conteo[ext_lbl] = formatos_conteo.get(ext_lbl, 0) + 1
 
-        pdf_summary_name = ' + '.join(pdf_names)
-        total_paginas_tarea += page_counter
+                prefix = os.path.join(student_render_dir, f'tmp_{idx_f:02d}')
+                if ext in EXT_PDF:
+                    subprocess.run(['pdftoppm', '-png', '-r', '130', fpath, prefix], capture_output=True)
+                    generated = sorted(glob.glob(os.path.join(student_render_dir, f'tmp_{idx_f:02d}-*.png')))
+                    for p_path in generated:
+                        page_counter += 1
+                        os.rename(p_path, os.path.join(student_render_dir, f'page_{page_counter:03d}.png'))
+                elif ext in EXT_OFFICE:
+                    conv_pdf = office_pdf_map.get(fpath)
+                    if conv_pdf and os.path.isfile(conv_pdf):
+                        subprocess.run(['pdftoppm', '-png', '-r', '130', conv_pdf, prefix], capture_output=True)
+                        generated = sorted(glob.glob(os.path.join(student_render_dir, f'tmp_{idx_f:02d}-*.png')))
+                        for p_path in generated:
+                            page_counter += 1
+                            os.rename(p_path, os.path.join(student_render_dir, f'page_{page_counter:03d}.png'))
+                elif ext in EXT_IMAGE:
+                    tmp_png = os.path.join(student_render_dir, f'tmp_{idx_f:02d}-001.png')
+                    if _renderizar_imagen_a_png(fpath, tmp_png):
+                        page_counter += 1
+                        os.rename(tmp_png, os.path.join(student_render_dir, f'page_{page_counter:03d}.png'))
+                elif ext in EXT_TEXT_CODE:
+                    generated = _renderizar_texto_a_pngs(fpath, student_render_dir, f'tmp_{idx_f:02d}')
+                    for p_path in generated:
+                        page_counter += 1
+                        os.rename(p_path, os.path.join(student_render_dir, f'page_{page_counter:03d}.png'))
+                else:
+                    # Otros archivos binarios/comprimidos/multimedia: se guardan en storage para descarga directa
+                    pass
 
-        # Extraer fecha de subida exacta del ZIP (o respaldo desde metadatos del PDF), hash SHA-256 y autor PDF
-        pdf_abs_paths = [p_path for _, p_path in info['pdfs']]
-        zip_dts = [zip_timestamps.get(os.path.realpath(p)) for p in pdf_abs_paths if zip_timestamps.get(os.path.realpath(p))]
-        meta = _extraer_meta_pdf(pdf_abs_paths)
-        if zip_dts:
-            fecha_subida = max(zip_dts)
-            fecha_origen = 'moodle_zip'
-        elif meta['fecha_pdf']:
-            fecha_subida = meta['fecha_pdf']
-            fecha_origen = 'pdf_meta'
-        else:
-            fecha_subida = ''
-            fecha_origen = ''
+            summary_name = ' + '.join(file_names)
+            total_paginas_tarea += page_counter
 
-        # Conservar calificación si ya estaba calificado; si era 'no_entrego', pasar a 'pendiente'
-        cur.execute("SELECT id, estado, calificacion FROM entregas WHERE tarea_id = ? AND estudiante_id = ?", (tarea_id, est_id))
-        prev = cur.fetchone()
-        if prev and prev['estado'] == 'calificado':
-            cur.execute("""
-                UPDATE entregas
-                SET moodle_folder = ?, pdf_filename = ?, total_paginas = ?,
-                    fecha_subida = ?, fecha_subida_origen = ?, pdf_hash = ?, pdf_autor = ?
-                WHERE id = ?
-            """, (info['folder'], pdf_summary_name, page_counter,
-                  fecha_subida, fecha_origen, meta['pdf_hash'], meta['pdf_autor'], prev['id']))
-        else:
-            cur.execute("""
-                INSERT INTO entregas (
-                    tarea_id, estudiante_id, moodle_folder, pdf_filename, total_paginas,
-                    estado, calificacion, fecha_subida, fecha_subida_origen, pdf_hash, pdf_autor
-                )
-                VALUES (?, ?, ?, ?, ?, 'pendiente', NULL, ?, ?, ?, ?)
-                ON CONFLICT(tarea_id, estudiante_id) DO UPDATE SET
-                    moodle_folder = excluded.moodle_folder,
-                    pdf_filename = excluded.pdf_filename,
-                    total_paginas = excluded.total_paginas,
-                    estado = 'pendiente',
-                    fecha_subida = excluded.fecha_subida,
-                    fecha_subida_origen = excluded.fecha_subida_origen,
-                    pdf_hash = excluded.pdf_hash,
-                    pdf_autor = excluded.pdf_autor,
-                    calificacion = CASE WHEN entregas.estado = 'no_entrego' THEN NULL ELSE entregas.calificacion END
-            """, (tarea_id, est_id, info['folder'], pdf_summary_name, page_counter,
-                  fecha_subida, fecha_origen, meta['pdf_hash'], meta['pdf_autor']))
+            # Extraer fecha de subida exacta del ZIP (o respaldo desde metadatos), hash SHA-256 y autor interno
+            abs_paths = [p_path for _, p_path in info['files']]
+            zip_dts = [zip_timestamps.get(os.path.realpath(p)) for p in abs_paths if zip_timestamps.get(os.path.realpath(p))]
+            meta = _extraer_meta_pdf(abs_paths)
+            if zip_dts:
+                fecha_subida = max(zip_dts)
+                fecha_origen = 'moodle_zip'
+            elif meta['fecha_pdf']:
+                fecha_subida = meta['fecha_pdf']
+                fecha_origen = 'pdf_meta'
+            else:
+                fecha_subida = ''
+                fecha_origen = ''
 
-        entregas_procesadas += 1
+            # Conservar calificación si ya estaba calificado; si era 'no_entrego', pasar a 'pendiente'
+            cur.execute("SELECT id, estado, calificacion FROM entregas WHERE tarea_id = ? AND estudiante_id = ?", (tarea_id, est_id))
+            prev = cur.fetchone()
+            if prev and prev['estado'] == 'calificado':
+                cur.execute("""
+                    UPDATE entregas
+                    SET moodle_folder = ?, pdf_filename = ?, total_paginas = ?,
+                        fecha_subida = ?, fecha_subida_origen = ?, pdf_hash = ?, pdf_autor = ?
+                    WHERE id = ?
+                """, (info['folder'], summary_name, page_counter,
+                      fecha_subida, fecha_origen, meta['pdf_hash'], meta['pdf_autor'], prev['id']))
+            else:
+                cur.execute("""
+                    INSERT INTO entregas (
+                        tarea_id, estudiante_id, moodle_folder, pdf_filename, total_paginas,
+                        estado, calificacion, fecha_subida, fecha_subida_origen, pdf_hash, pdf_autor
+                    )
+                    VALUES (?, ?, ?, ?, ?, 'pendiente', NULL, ?, ?, ?, ?)
+                    ON CONFLICT(tarea_id, estudiante_id) DO UPDATE SET
+                        moodle_folder = excluded.moodle_folder,
+                        pdf_filename = excluded.pdf_filename,
+                        total_paginas = excluded.total_paginas,
+                        estado = 'pendiente',
+                        fecha_subida = excluded.fecha_subida,
+                        fecha_subida_origen = excluded.fecha_subida_origen,
+                        pdf_hash = excluded.pdf_hash,
+                        pdf_autor = excluded.pdf_autor,
+                        calificacion = CASE WHEN entregas.estado = 'no_entrego' THEN NULL ELSE entregas.calificacion END
+                """, (tarea_id, est_id, info['folder'], summary_name, page_counter,
+                      fecha_subida, fecha_origen, meta['pdf_hash'], meta['pdf_autor']))
+
+            entregas_procesadas += 1
+    finally:
+        if office_work_dir and os.path.isdir(office_work_dir):
+            shutil.rmtree(office_work_dir, ignore_errors=True)
 
     sin_entrega = 0
     for al in alumnos:
@@ -488,6 +759,7 @@ def procesar_zip_en_tarea(zip_path, tarea_id):
         'total_alumnos': len(alumnos),
         'sin_entrega': sin_entrega,
         'total_paginas': total_paginas_tarea,
+        'formatos': formatos_conteo,
         'no_emparejados': no_emparejados
     }
 

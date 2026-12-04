@@ -2773,10 +2773,10 @@
       </div>
 
       <div class="field">
-        <label>Archivo ZIP de entregas (opcional — Moodle, Classroom o PDFs)</label>
+        <label>Archivo ZIP de entregas (opcional — Moodle, Classroom: PDF, imágenes, Word, PowerPoint, Excel o código)</label>
         <div class="dropzone" id="zip-dropzone" onclick="document.getElementById('dlg-tarea-zip').click()">
           <strong>📦 Haz clic o arrastra un archivo .zip aquí</strong>
-          <p id="zip-selected-label">Si es examen presencial o actividad sin PDF, puedes dejarlo vacío y calificar directo.</p>
+          <p id="zip-selected-label">Convierte automáticamente PDF, fotos (.jpg/.png), Word (.docx), PowerPoint (.pptx), Excel y código para verlos en el Feed.</p>
           <input type="file" id="dlg-tarea-zip" accept=".zip" style="display:none;" onchange="onZipSelected(this.files[0])">
         </div>
       </div>
@@ -3392,9 +3392,18 @@
         card.className = 'student-card';
         card.id = `student-${est.estudiante_id}`;
 
-        let fileChipHtml = `<div class="file-chip" style="color:var(--text-muted);">📝 Evaluación directa (sin PDF)</div>`;
+        const origFiles = est.archivos_originales || [];
+        const fmtBadge = getDeliveryFormatMeta(est.pdf_filename);
+        const nonPdfStyle = fmtBadge.isNonPdf ? 'border-color:rgba(245,158,11,0.55); color:#fde68a; background:rgba(245,158,11,0.1);' : '';
+        const dlBtnHtml = origFiles.length
+          ? origFiles.map(f => `<a class="file-chip" href="${f.url}" download="${escapeHtml(f.name)}" style="text-decoration:none; color:var(--primary); border-color:rgba(56,189,248,0.4); cursor:pointer;" title="Descargar archivo original: ${escapeHtml(f.name)}">⬇️ ${origFiles.length > 1 ? escapeHtml(f.name) : 'Original'}</a>`).join('')
+          : '';
+
+        let fileChipHtml = `<div class="file-chip" style="color:var(--text-muted);">📝 Evaluación directa (sin archivo)</div>`;
         if (est.total_paginas > 0) {
-          fileChipHtml = `<div class="file-chip" title="${escapeHtml(est.pdf_filename)}">📄 ${escapeHtml(est.pdf_filename)} (${est.total_paginas} págs)</div>`;
+          fileChipHtml = `<div class="file-chip" style="${nonPdfStyle}" title="${escapeHtml(est.pdf_filename)}${fmtBadge.isNonPdf ? ' (entregado en formato distinto a PDF)' : ''}">${fmtBadge.icon} ${fmtBadge.tag} · ${escapeHtml(est.pdf_filename)} (${est.total_paginas} págs)</div>${dlBtnHtml}`;
+        } else if (origFiles.length > 0 && est.estado !== 'no_entrego') {
+          fileChipHtml = `<div class="file-chip" style="border-color:rgba(56,189,248,0.5); color:#7dd3fc;" title="${escapeHtml(est.pdf_filename)}">📦 ${escapeHtml(est.pdf_filename)}</div>${dlBtnHtml}`;
         } else if (est.estado === 'no_entrego') {
           fileChipHtml = `<div class="file-chip" style="color:#f87171; border-color:var(--danger);">⚠️ Sin entrega en ZIP</div>`;
         }
@@ -3453,6 +3462,14 @@
               </div>
             `;
           });
+        } else if (origFiles.length > 0 && est.estado !== 'no_entrego') {
+          const dlButtons = origFiles.map(f => `<a class="btn btn-primary btn-sm" href="${f.url}" download="${escapeHtml(f.name)}" style="text-decoration:none;">⬇️ Descargar ${escapeHtml(f.name)}</a>`).join(' ');
+          pagesHtml += `
+            <div class="no-submission-box" style="border-color:rgba(56,189,248,0.45); background:rgba(56,189,248,0.06);">
+              <p style="color:#e0f2fe;">📦 Archivo entregado en formato no previsualizable como imagen (${escapeHtml(est.pdf_filename)}).</p>
+              <div style="margin-top:10px; display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">${dlButtons}</div>
+            </div>
+          `;
         } else if (est.estado === 'no_entrego') {
           pagesHtml += `
             <div class="no-submission-box missing">
@@ -5978,9 +5995,12 @@
           const upData = await upRes.json();
           if (!upRes.ok) throw new Error(upData.error || 'Error procesando archivo ZIP');
 
-          let msg = `✓ Tarea guardada${recalcNote}: ${upData.entregados}/${upData.total_alumnos} entregas (${upData.total_paginas} págs).`;
+          const fmtSummary = upData.formatos && Object.keys(upData.formatos).length
+            ? ' [' + Object.entries(upData.formatos).map(([k, v]) => `${v} ${k}`).join(', ') + ']'
+            : '';
+          let msg = `✓ Tarea guardada${recalcNote}: ${upData.entregados}/${upData.total_alumnos} entregas (${upData.total_paginas} págs)${fmtSummary}.`;
           if (upData.no_emparejados && upData.no_emparejados.length) {
-            msg += ` (${upData.no_emparejados.length} PDF sin emparejar)`;
+            msg += ` (${upData.no_emparejados.length} archivo(s) sin emparejar)`;
           }
           showToast(msg, 'success');
         } else {
@@ -6589,6 +6609,32 @@
       toast.className = `show ${type}`;
       clearTimeout(window._toastTimer);
       window._toastTimer = setTimeout(() => { toast.className = ''; }, 3600);
+    }
+
+    function getDeliveryFormatMeta(filenameStr) {
+      const parts = String(filenameStr || '').split(' + ').map(s => s.trim()).filter(Boolean);
+      const exts = parts.map(p => {
+        const m = p.match(/\.([a-zA-Z0-9]+)$/);
+        return m ? m[1].toLowerCase() : '';
+      }).filter(Boolean);
+
+      if (!exts.length) return { icon: '📄', tag: 'ARCHIVO', isNonPdf: false };
+      const allPdf = exts.every(e => e === 'pdf');
+      if (allPdf) return { icon: '📄', tag: 'PDF', isNonPdf: false };
+
+      const imgExts = new Set(['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'tif', 'tiff']);
+      const docExts = new Set(['docx', 'doc', 'odt', 'rtf']);
+      const pptExts = new Set(['pptx', 'ppt', 'odp']);
+      const xlsExts = new Set(['xlsx', 'xls', 'ods']);
+      const codeExts = new Set(['txt', 'md', 'py', 'java', 'c', 'cpp', 'h', 'hpp', 'cs', 'js', 'ts', 'jsx', 'tsx', 'html', 'htm', 'css', 'sql', 'pl', 'pro', 'json', 'xml', 'yaml', 'yml', 'sh', 'bat', 'csv']);
+
+      const firstNonPdf = exts.find(e => e !== 'pdf') || exts[0];
+      if (imgExts.has(firstNonPdf)) return { icon: '🖼️', tag: firstNonPdf.toUpperCase(), isNonPdf: true };
+      if (docExts.has(firstNonPdf)) return { icon: '📝', tag: firstNonPdf.toUpperCase(), isNonPdf: true };
+      if (pptExts.has(firstNonPdf)) return { icon: '📊', tag: firstNonPdf.toUpperCase(), isNonPdf: true };
+      if (xlsExts.has(firstNonPdf)) return { icon: '📗', tag: firstNonPdf.toUpperCase(), isNonPdf: true };
+      if (codeExts.has(firstNonPdf)) return { icon: '💻', tag: firstNonPdf.toUpperCase(), isNonPdf: true };
+      return { icon: '📦', tag: firstNonPdf.toUpperCase(), isNonPdf: true };
     }
 
     function escapeHtml(text) {

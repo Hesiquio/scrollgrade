@@ -536,7 +536,8 @@
         <div class="file-meta-chips">
           ${timeHtml}
           ${dupHtml}
-          <span class="file-chip">${est.total_paginas > 0 ? `📄 ${est.total_paginas} págs` : '📝 Sin PDF'}</span>
+          <span class="file-chip" title="${api().escapeHtml(est.pdf_filename || '')}">${est.total_paginas > 0 ? `📄 ${api().escapeHtml(est.pdf_filename || '')} (${est.total_paginas} págs)` : ((est.archivos_originales && est.archivos_originales.length) ? `📦 ${api().escapeHtml(est.pdf_filename || '')}` : '📝 Sin archivo')}</span>
+          ${(est.archivos_originales && est.archivos_originales.length) ? `<a class="file-chip" href="${est.archivos_originales[0].url}" download="${api().escapeHtml(est.archivos_originales[0].name)}" style="text-decoration:none; color:var(--primary); border-color:rgba(56,189,248,0.4);">⬇️ Original</a>` : ''}
         </div>
       `;
 
@@ -568,6 +569,17 @@
             this._handlePageStamp(e, stage, 'err');
           });
         });
+      } else if (est.archivos_originales && est.archivos_originales.length > 0 && est.estado !== 'no_entrego') {
+        const dlHtml = est.archivos_originales.map(f =>
+          `<a class="btn btn-primary btn-sm" href="${f.url}" download="${api().escapeHtml(f.name)}" style="text-decoration:none;">⬇️ Descargar ${api().escapeHtml(f.name)}</a>`
+        ).join(' ');
+        bodyEl.innerHTML = `
+          <div class="no-submission-box" style="padding:60px 24px; border-color:rgba(56,189,248,0.45);">
+            <p style="font-size:1.1rem; color:#e0f2fe;">📦 Archivo entregado (${api().escapeHtml(est.pdf_filename || '')}) no previsualizable como imagen.</p>
+            <div style="margin:14px 0; display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">${dlHtml}</div>
+            <span style="color:var(--text-muted); font-size:0.84rem; display:block;">Descárgalo para revisarlo y usa los sellos de abajo o presiona Enter para despachar.</span>
+          </div>
+        `;
       } else {
         bodyEl.innerHTML = `
           <div class="no-submission-box ${est.estado === 'no_entrego' ? 'missing' : ''}" style="padding:70px 24px;">
