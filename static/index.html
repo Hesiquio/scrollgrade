@@ -2580,7 +2580,7 @@
       </div>
 
       <p style="font-size:0.74rem; color:var(--text-muted); margin-top:10px; line-height:1.45;">
-        💡 <strong>Tip de pegado:</strong> Con <em>Incluir columna NUM.</em> desmarcado, haz clic en tu Excel en la primera celda de <strong>MATRÍCULA</strong> y presiona <strong>Ctrl + V</strong> — se llenarán exactas <code>MATRÍCULA</code>, <code>NOMBRE</code>, <code>ASIGNATURA</code>, <code>UNIDAD(ES) NO ACREDITADA(S)</code>, <code>GRUPO</code>, <code>OBSERVACIÓN</code> y <code>% ASIST. GLOBAL</code>.
+        💡 <strong>Tip de pegado:</strong> Con <em>Incluir columna NUM.</em> desmarcado, haz clic en tu Excel en la primera celda de <strong>MATRÍCULA</strong> y presiona <strong>Ctrl + V</strong> — se llenarán exactas <code>MATRÍCULA</code>, <code>NOMBRE</code>, <code>ASIGNATURA</code>, <code>UNIDAD(ES) NO ACREDITADA(S)</code>, <code>GRUPO</code>, <code>% ASIST. GLOBAL</code> y <code>OBSERVACIÓN</code>.
       </p>
     </div>
     <div class="dialog-footer">
@@ -4739,8 +4739,8 @@
         <th>ASIGNATURA</th>
         <th style="width:140px;">UNIDAD(ES) NO ACREDITADA(S)</th>
         <th style="width:85px;">GRUPO</th>
-        <th style="width:155px;">OBSERVACIÓN</th>
         <th style="width:105px; text-align:center;">% ASIST. GLOBAL</th>
+        <th style="width:155px;">OBSERVACIÓN</th>
       </tr>`;
 
       if (!rows.length) {
@@ -4760,8 +4760,8 @@
             <td>${escapeHtml(r.asignatura)}</td>
             <td style="font-weight:700; color:${r.sinDerecho ? '#fca5a5' : '#fbbf24'};">${escapeHtml(r.unidades)}</td>
             <td>${escapeHtml(r.grupo)}</td>
-            <td style="font-weight:700; color:#f87171;" title="${escapeHtml(r.obsDetalle)}">${escapeHtml(r.observacion)}</td>
             <td style="text-align:center; font-weight:700; color:${r.asistAlerta80 ? '#f87171' : '#4ade80'};">${escapeHtml(r.asistGlobal)}</td>
+            <td style="font-weight:700; color:#f87171;" title="${escapeHtml(r.obsDetalle)}">${escapeHtml(r.observacion)}</td>
           </tr>
         `;
       }).join('');
@@ -4785,8 +4785,8 @@
         'ASIGNATURA',
         'UNIDAD(ES) NO ACREDITADA(S)',
         'GRUPO',
-        'OBSERVACIÓN',
-        '% ASIST. GLOBAL'
+        '% ASIST. GLOBAL',
+        'OBSERVACIÓN'
       ];
 
       const tsvLines = [];
@@ -4799,8 +4799,8 @@
           r.asignatura,
           r.unidades,
           r.grupo,
-          r.observacion,
-          r.asistGlobal
+          r.asistGlobal,
+          r.observacion
         ];
         tsvLines.push(cols.join('\t'));
       });
@@ -4820,8 +4820,8 @@
             r.asignatura,
             r.unidades,
             r.grupo,
-            r.observacion,
-            r.asistGlobal
+            r.asistGlobal,
+            r.observacion
           ];
           const tdStyle = r.sinDerecho
             ? 'background-color:#fecaca; color:#991b1b; font-weight:bold;'
