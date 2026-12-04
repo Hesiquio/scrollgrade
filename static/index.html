@@ -2580,7 +2580,7 @@
       </div>
 
       <p style="font-size:0.74rem; color:var(--text-muted); margin-top:10px; line-height:1.45;">
-        💡 <strong>Tip de pegado:</strong> Con <em>Incluir columna NUM.</em> desmarcado, haz clic en tu Excel en la primera celda de <strong>MATRÍCULA</strong> y presiona <strong>Ctrl + V</strong> — se llenarán exactas <code>MATRÍCULA</code>, <code>NOMBRE</code>, <code>ASIGNATURA</code>, <code>UNIDAD(ES) NO ACREDITADA(S)</code>, <code>GRUPO</code> y <code>OBSERVACIÓN</code>.
+        💡 <strong>Tip de pegado:</strong> Con <em>Incluir columna NUM.</em> desmarcado, haz clic en tu Excel en la primera celda de <strong>MATRÍCULA</strong> y presiona <strong>Ctrl + V</strong> — se llenarán exactas <code>MATRÍCULA</code>, <code>NOMBRE</code>, <code>ASIGNATURA</code>, <code>UNIDAD(ES) NO ACREDITADA(S)</code>, <code>GRUPO</code>, <code>OBSERVACIÓN</code> y <code>% ASIST. GLOBAL</code>.
       </p>
     </div>
     <div class="dialog-footer">
@@ -4690,6 +4690,8 @@
           grupo: grupoUpper,
           sinDerecho,
           observacion: sinDerecho ? 'NO TIENE DERECHO' : '',
+          asistGlobal: al.asistGlobalInt !== null ? `${al.asistGlobalInt}%` : '—',
+          asistAlerta80: !!al.asistGlobalAlerta80,
           obsDetalle
         });
       });
@@ -4738,10 +4740,11 @@
         <th style="width:140px;">UNIDAD(ES) NO ACREDITADA(S)</th>
         <th style="width:85px;">GRUPO</th>
         <th style="width:155px;">OBSERVACIÓN</th>
+        <th style="width:105px; text-align:center;">% ASIST. GLOBAL</th>
       </tr>`;
 
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="${incNum ? 7 : 6}" style="text-align:center; color:#4ade80; padding:20px;">Todos los estudiantes acreditaron las unidades seleccionadas.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${incNum ? 8 : 7}" style="text-align:center; color:#4ade80; padding:20px;">Todos los estudiantes acreditaron las unidades seleccionadas.</td></tr>`;
         document.getElementById('btn-copy-reprob-excel').disabled = true;
         return;
       }
@@ -4758,6 +4761,7 @@
             <td style="font-weight:700; color:${r.sinDerecho ? '#fca5a5' : '#fbbf24'};">${escapeHtml(r.unidades)}</td>
             <td>${escapeHtml(r.grupo)}</td>
             <td style="font-weight:700; color:#f87171;" title="${escapeHtml(r.obsDetalle)}">${escapeHtml(r.observacion)}</td>
+            <td style="text-align:center; font-weight:700; color:${r.asistAlerta80 ? '#f87171' : '#4ade80'};">${escapeHtml(r.asistGlobal)}</td>
           </tr>
         `;
       }).join('');
@@ -4781,7 +4785,8 @@
         'ASIGNATURA',
         'UNIDAD(ES) NO ACREDITADA(S)',
         'GRUPO',
-        'OBSERVACIÓN'
+        'OBSERVACIÓN',
+        '% ASIST. GLOBAL'
       ];
 
       const tsvLines = [];
@@ -4794,7 +4799,8 @@
           r.asignatura,
           r.unidades,
           r.grupo,
-          r.observacion
+          r.observacion,
+          r.asistGlobal
         ];
         tsvLines.push(cols.join('\t'));
       });
@@ -4814,7 +4820,8 @@
             r.asignatura,
             r.unidades,
             r.grupo,
-            r.observacion
+            r.observacion,
+            r.asistGlobal
           ];
           const tdStyle = r.sinDerecho
             ? 'background-color:#fecaca; color:#991b1b; font-weight:bold;'
@@ -4852,8 +4859,9 @@
         ''
       ];
       rows.forEach(r => {
+        const asistTxt = r.asistGlobal !== '—' ? ` | Asist: ${r.asistGlobal}` : '';
         const sdTag = r.sinDerecho ? ' — 🔴 *NO TIENE DERECHO*' : '';
-        lines.push(`${r.num}. *${r.nombre}* (${r.matricula}) → *${r.unidades}*${sdTag}`);
+        lines.push(`${r.num}. *${r.nombre}* (${r.matricula}) → *${r.unidades}*${asistTxt}${sdTag}`);
       });
       copyText(lines.join('\n'), `✓ Reporte de ${rows.length} estudiante(s) copiado para WhatsApp`);
     }
