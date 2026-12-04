@@ -6,6 +6,9 @@
 
 ## Novedades en v2.8
 
+- **Reporte de Unidades No Acreditadas / 2da Oportunidad (`🚨 Reprobados / 2da Oport.`)**:
+  - Desde **`🏆 Concentrado`**, genera la lista exacta en el formato institucional (`MATRÍCULA | NOMBRE DEL/DE LA ESTUDIANTE | ASIGNATURA | UNIDAD(ES) NO ACREDITADA(S) [U1, U2, ...] | GRUPO | OBSERVACIÓN`).
+  - Marca automáticamente **`NO TIENE DERECHO`** (por asistencia `< 80%` global o por unidad, configurable) y al hacer clic en **`📋 Copiar Celdas para Excel`** pega las columnas exactas **ya resaltadas en rojo** en Excel / Google Sheets / LibreOffice (además de opción de copiado para **WhatsApp**).
 - **Pestaña Dedicada `📥 Importar Curso` (Libro Completo de Moodle `.ods` / `.xlsx` / `.csv`)**:
   - Ubicada justo al lado de **`🏆 Concentrado`** para subir de un solo golpe todas las unidades, tareas, foros y exámenes de un curso completo exportado desde Moodle.
   - Detecta automáticamente los bloques por tema usando las columnas `Total TEMA 1..N` / `Total Unidad 1..N` como separadores y **descarta totales y columnas de asistencia** para que no se arrastren asistencias ocultas ni se dupliquen con el módulo `📅 Asistencia`.

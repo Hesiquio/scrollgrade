@@ -1932,6 +1932,9 @@
             <button type="button" class="btn btn-secondary" onclick="copyCourseTSV()">
               📑 Copiar Tabla (Excel)
             </button>
+            <button type="button" class="btn btn-danger" onclick="openReprobadosDialog()" title="Generar y copiar celdas en el formato oficial de Unidades No Acreditadas y Sin Derecho a 2da Oportunidad">
+              🚨 Reprobados / 2da Oport.
+            </button>
           </div>
         </div>
 
@@ -2535,6 +2538,55 @@
       <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-export-asist-sitse')">Cancelar</button>
       <button type="button" class="btn btn-primary" id="btn-exp-asitse-csv" onclick="descargarAsistenciaSitse('csv')">📥 Descargar .CSV</button>
       <button type="button" class="btn btn-success" id="btn-exp-asitse-xlsx" onclick="descargarAsistenciaSitse('xlsx')">📊 Descargar .XLSX</button>
+    </div>
+  </dialog>
+
+  <!-- MODAL NATIVO: REPORTE DE UNIDADES NO ACREDITADAS / SEGUNDA OPORTUNIDAD -->
+  <dialog id="dlg-reprobados-curso" closedby="any" aria-labelledby="dlg-reprob-title" style="width:min(900px, 96vw);">
+    <div class="dialog-header">
+      <h1 id="dlg-reprob-title">🚨 Reporte de Unidades No Acreditadas / 2da Oportunidad</h1>
+      <button type="button" class="dialog-close-btn" onclick="closeDialog('dlg-reprobados-curso')" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="dialog-body">
+      <div id="reprob-summary" style="padding:10px 12px; border-radius:8px; background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.35); font-size:0.82rem; color:var(--text-main); margin-bottom:12px; line-height:1.5;"></div>
+
+      <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:12px; padding:10px 12px; background:var(--bg-card-alt); border:1px solid var(--border-color); border-radius:8px;">
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-main); cursor:pointer;">
+          <input type="checkbox" id="reprob-inc-num" onchange="renderReprobadosDialog()">
+          <span>Incluir columna <code>NUM.</code></span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-main); cursor:pointer;">
+          <input type="checkbox" id="reprob-inc-hdr" onchange="renderReprobadosDialog()">
+          <span>Incluir encabezados</span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-main); cursor:pointer;">
+          <input type="checkbox" id="reprob-red-excel" checked>
+          <span>Pintar en rojo al pegar en Excel/Sheets</span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-muted); margin-left:auto;">
+          Regla Sin Derecho:
+          <select id="reprob-sd-rule" onchange="renderReprobadosDialog()" style="background:var(--bg-main); color:var(--text-main); border:1px solid var(--border-color); border-radius:6px; padding:4px 8px; font-size:0.76rem;">
+            <option value="any_sd" selected>Asistencia global &lt;80% o alguna unidad SD</option>
+            <option value="global_only">Solo si asistencia global &lt;80%</option>
+          </select>
+        </label>
+      </div>
+
+      <div tabindex="0" role="region" aria-label="Vista previa de estudiantes con unidades no acreditadas" class="table-wrapper" style="max-block-size:min(380px, 52vh);">
+        <table class="summary-table" style="font-size:0.78rem;">
+          <thead id="reprob-table-head"></thead>
+          <tbody id="reprob-table-body"></tbody>
+        </table>
+      </div>
+
+      <p style="font-size:0.74rem; color:var(--text-muted); margin-top:10px; line-height:1.45;">
+        💡 <strong>Tip de pegado:</strong> Con <em>Incluir columna NUM.</em> desmarcado, haz clic en tu Excel en la primera celda de <strong>MATRÍCULA</strong> y presiona <strong>Ctrl + V</strong> — se llenarán exactas <code>MATRÍCULA</code>, <code>NOMBRE</code>, <code>ASIGNATURA</code>, <code>UNIDAD(ES) NO ACREDITADA(S)</code>, <code>GRUPO</code> y <code>OBSERVACIÓN</code>.
+      </p>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeDialog('dlg-reprobados-curso')">Cerrar</button>
+      <button type="button" class="btn btn-wa" onclick="copyReprobadosWA()">💬 Copiar para WhatsApp</button>
+      <button type="button" class="btn btn-success" id="btn-copy-reprob-excel" onclick="copyReprobadosExcel()">📋 Copiar Celdas para Excel</button>
     </div>
   </dialog>
 
@@ -4590,6 +4642,220 @@
         ].join('\t'));
       });
       copyText(lines.join('\n'), '✓ Concentrado copiado en formato tabla (Excel/Sheets)');
+    }
+
+    // =========================================================================
+    // REPORTE DE UNIDADES NO ACREDITADAS / SIN DERECHO (FORMATO EXCEL 2DA OPORT.)
+    // =========================================================================
+    function getReprobadosRows() {
+      const m = computeCourseMetrics();
+      if (!m || !m.activeUnits.length) return { curso: m?.curso || null, rows: [] };
+
+      const sdRule = document.getElementById('reprob-sd-rule')?.value || 'any_sd';
+      const sortMode = document.getElementById('course-sort-sel')?.value || 'alpha';
+      const ordered = sortCourseList([...m.evaluated], sortMode);
+
+      const asignaturaUpper = (m.curso.materia_nombre || '').trim().toUpperCase();
+      const grupoUpper = (m.curso.grupo_codigo || '').trim().toUpperCase();
+      const out = [];
+
+      ordered.forEach(al => {
+        const sdUnits = al.scores.filter(s => s.alerta_80);
+        const sinDerecho = sdRule === 'global_only'
+          ? !!al.asistGlobalAlerta80
+          : (!!al.asistGlobalAlerta80 || sdUnits.length > 0);
+
+        // Unidades no acreditadas: calificación < 70 o (si aplica regla any_sd) unidad con SD (<80%)
+        const noAcred = al.scores.filter(s => s.val < COURSE_MIN_PASS || (sdRule === 'any_sd' && s.alerta_80));
+
+        if (!noAcred.length && !sinDerecho) return;
+
+        // Si no tiene derecho por asistencia global <80% pero todas sus calificaciones >=70, listar unidades con SD o todas las activas
+        const unidadesLista = noAcred.length
+          ? noAcred.map(s => `U${s.numero}`).join(', ')
+          : (sdUnits.length ? sdUnits.map(s => `U${s.numero}`).join(', ') : al.scores.map(s => `U${s.numero}`).join(', '));
+
+        const obsDetalle = sinDerecho
+          ? (al.asistGlobalAlerta80
+              ? `Asistencia global ${al.asistGlobalInt}% (<80%)`
+              : `Asistencia <80% en ${sdUnits.map(s => 'U' + s.numero).join(', ')}`)
+          : '';
+
+        out.push({
+          num: out.length + 1,
+          matricula: String(al.matricula || '').trim(),
+          nombre: (al.nombre_completo || '').trim().toUpperCase(),
+          asignatura: asignaturaUpper,
+          unidades: unidadesLista,
+          grupo: grupoUpper,
+          sinDerecho,
+          observacion: sinDerecho ? 'NO TIENE DERECHO' : '',
+          obsDetalle
+        });
+      });
+
+      return { curso: m.curso, rows: out };
+    }
+
+    function openReprobadosDialog() {
+      const m = computeCourseMetrics();
+      if (!m || !m.activeUnits.length) {
+        showToast('Selecciona una materia con al menos una unidad evaluada primero', 'error');
+        return;
+      }
+      document.getElementById('reprob-inc-num').checked = false;
+      document.getElementById('reprob-inc-hdr').checked = false;
+      document.getElementById('reprob-red-excel').checked = true;
+      document.getElementById('reprob-sd-rule').value = 'any_sd';
+      renderReprobadosDialog();
+      openDialog('dlg-reprobados-curso');
+    }
+
+    function renderReprobadosDialog() {
+      const { curso, rows } = getReprobadosRows();
+      if (!curso) return;
+
+      const incNum = document.getElementById('reprob-inc-num').checked;
+      const sdCount = rows.filter(r => r.sinDerecho).length;
+      const conDerechoCount = rows.length - sdCount;
+
+      document.getElementById('reprob-summary').innerHTML = rows.length
+        ? `<strong>${escapeHtml(curso.materia_nombre)} (${escapeHtml(curso.grupo_codigo)})</strong><br>
+           <strong>${rows.length}</strong> estudiante(s) con unidades no acreditadas •
+           <span style="color:#fbbf24;"><strong>${conDerechoCount}</strong> con derecho a 2da oportunidad</span> •
+           <span style="color:#f87171;"><strong>${sdCount}</strong> SIN DERECHO (marcados en rojo)</span>`
+        : `<strong>${escapeHtml(curso.materia_nombre)} (${escapeHtml(curso.grupo_codigo)})</strong><br>
+           🎉 ¡Ningún estudiante tiene unidades no acreditadas ni falta de derecho en las unidades seleccionadas!`;
+
+      const thead = document.getElementById('reprob-table-head');
+      const tbody = document.getElementById('reprob-table-body');
+
+      thead.innerHTML = `<tr>
+        ${incNum ? '<th style="width:48px; text-align:center;">NUM.</th>' : ''}
+        <th style="width:105px;">MATRÍCULA</th>
+        <th>NOMBRE DEL/DE LA ESTUDIANTE</th>
+        <th>ASIGNATURA</th>
+        <th style="width:140px;">UNIDAD(ES) NO ACREDITADA(S)</th>
+        <th style="width:85px;">GRUPO</th>
+        <th style="width:155px;">OBSERVACIÓN</th>
+      </tr>`;
+
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="${incNum ? 7 : 6}" style="text-align:center; color:#4ade80; padding:20px;">Todos los estudiantes acreditaron las unidades seleccionadas.</td></tr>`;
+        document.getElementById('btn-copy-reprob-excel').disabled = true;
+        return;
+      }
+
+      document.getElementById('btn-copy-reprob-excel').disabled = false;
+      tbody.innerHTML = rows.map(r => {
+        const rowStyle = r.sinDerecho ? 'background:rgba(239, 68, 68, 0.16); color:#fecaca;' : '';
+        return `
+          <tr style="${rowStyle}">
+            ${incNum ? `<td style="text-align:center; font-family:var(--font-mono);">${r.num}</td>` : ''}
+            <td style="font-family:var(--font-mono);">${escapeHtml(r.matricula)}</td>
+            <td style="font-weight:${r.sinDerecho ? '700' : '500'};">${escapeHtml(r.nombre)}</td>
+            <td>${escapeHtml(r.asignatura)}</td>
+            <td style="font-weight:700; color:${r.sinDerecho ? '#fca5a5' : '#fbbf24'};">${escapeHtml(r.unidades)}</td>
+            <td>${escapeHtml(r.grupo)}</td>
+            <td style="font-weight:700; color:#f87171;" title="${escapeHtml(r.obsDetalle)}">${escapeHtml(r.observacion)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function copyReprobadosExcel() {
+      const { rows } = getReprobadosRows();
+      if (!rows.length) {
+        showToast('No hay estudiantes reprobados para copiar', 'error');
+        return;
+      }
+
+      const incNum = document.getElementById('reprob-inc-num').checked;
+      const incHdr = document.getElementById('reprob-inc-hdr').checked;
+      const redExcel = document.getElementById('reprob-red-excel').checked;
+
+      const headers = [
+        ...(incNum ? ['NUM.'] : []),
+        'MATRÍCULA',
+        'NOMBRE DEL/DE LA ESTUDIANTE',
+        'ASIGNATURA',
+        'UNIDAD(ES) NO ACREDITADA(S)',
+        'GRUPO',
+        'OBSERVACIÓN'
+      ];
+
+      const tsvLines = [];
+      if (incHdr) tsvLines.push(headers.join('\t'));
+      rows.forEach(r => {
+        const cols = [
+          ...(incNum ? [String(r.num)] : []),
+          r.matricula,
+          r.nombre,
+          r.asignatura,
+          r.unidades,
+          r.grupo,
+          r.observacion
+        ];
+        tsvLines.push(cols.join('\t'));
+      });
+      const plainTsv = tsvLines.join('\n');
+
+      // También generamos HTML de tabla para que Excel / Sheets / LibreOffice conserven el color rojo en filas SIN DERECHO
+      if (redExcel && navigator.clipboard && window.ClipboardItem) {
+        const htmlRows = [];
+        if (incHdr) {
+          htmlRows.push(`<tr>${headers.map(h => `<th style="font-weight:bold;">${escapeHtml(h)}</th>`).join('')}</tr>`);
+        }
+        rows.forEach(r => {
+          const cols = [
+            ...(incNum ? [String(r.num)] : []),
+            r.matricula,
+            r.nombre,
+            r.asignatura,
+            r.unidades,
+            r.grupo,
+            r.observacion
+          ];
+          const tdStyle = r.sinDerecho
+            ? 'background-color:#fecaca; color:#991b1b; font-weight:bold;'
+            : '';
+          htmlRows.push(`<tr>${cols.map(c => `<td style="${tdStyle}">${escapeHtml(c)}</td>`).join('')}</tr>`);
+        });
+        const htmlTable = `<table>${htmlRows.join('')}</table>`;
+
+        try {
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              'text/html': new Blob([htmlTable], { type: 'text/html' }),
+              'text/plain': new Blob([plainTsv], { type: 'text/plain' })
+            })
+          ]);
+          showToast(`✓ ${rows.length} fila(s) copiadas para Excel (sin derecho resaltados en rojo)`, 'success');
+          return;
+        } catch (err) {
+          // Fallback a texto plano TSV si el navegador bloquea ClipboardItem
+        }
+      }
+
+      copyText(plainTsv, `✓ ${rows.length} fila(s) copiadas en formato Excel/Sheets (TSV)`);
+    }
+
+    function copyReprobadosWA() {
+      const { curso, rows } = getReprobadosRows();
+      if (!curso || !rows.length) {
+        showToast('No hay estudiantes reprobados para copiar', 'error');
+        return;
+      }
+      const lines = [
+        `🚨 *UNIDADES NO ACREDITADAS / 2DA OPORTUNIDAD*`,
+        `📚 *${curso.materia_nombre}* • Grupo *${curso.grupo_codigo}*`,
+        ''
+      ];
+      rows.forEach(r => {
+        const sdTag = r.sinDerecho ? ' — 🔴 *NO TIENE DERECHO*' : '';
+        lines.push(`${r.num}. *${r.nombre}* (${r.matricula}) → *${r.unidades}*${sdTag}`);
+      });
+      copyText(lines.join('\n'), `✓ Reporte de ${rows.length} estudiante(s) copiado para WhatsApp`);
     }
 
     // =========================================================================
