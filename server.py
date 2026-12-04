@@ -33,6 +33,8 @@ from ingest import (
     ASISTENCIA_PESO,
     previsualizar_moodle_para_unidad,
     importar_moodle_confirmado,
+    previsualizar_curso_moodle,
+    importar_curso_moodle_confirmado,
 )
 
 PORT = int(os.environ.get('SCROLLGRADE_PORT', '8085'))
@@ -223,6 +225,11 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 self.handle_moodle_preview(unidad_id)
                 return
 
+            m_moodle_cur_prev = re.match(r'^/api/cursos/(\d+)/moodle_curso_preview$', path)
+            if m_moodle_cur_prev:
+                self.handle_moodle_curso_preview(int(m_moodle_cur_prev.group(1)))
+                return
+
             # Rutas JSON
             try:
                 body = self._read_json_body()
@@ -259,6 +266,7 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                 m_uni_mcsv = re.match(r'^/api/unidades/(\d+)/exportar_moodle_csv$', path)
                 m_cur_sitse = re.match(r'^/api/cursos/(\d+)/exportar_sitse_csv$', path)
                 m_cur_asitse = re.match(r'^/api/cursos/(\d+)/exportar_asistencia_sitse$', path)
+                m_cur_imoo = re.match(r'^/api/cursos/(\d+)/importar_curso_moodle$', path)
                 m_uni_atx = re.match(r'^/api/unidades/(\d+)/importar_asistencia_texto$', path)
                 m_tar_mas = re.match(r'^/api/tareas/(\d+)/calificar_masivo$', path)
                 m_ses_fal = re.match(r'^/api/sesiones/(\d+)/faltas_rapidas$', path)
@@ -278,6 +286,8 @@ class CalificadorHandler(BaseHTTPRequestHandler):
                     self.handle_exportar_sitse_csv(int(m_cur_sitse.group(1)), body)
                 elif m_cur_asitse:
                     self.handle_exportar_asistencia_sitse(int(m_cur_asitse.group(1)), body)
+                elif m_cur_imoo:
+                    self.handle_importar_curso_moodle(int(m_cur_imoo.group(1)), body)
                 elif m_uni_atx:
                     self.handle_import_asistencia_texto(int(m_uni_atx.group(1)), body)
                 elif m_tar_mas:
@@ -1988,6 +1998,42 @@ class CalificadorHandler(BaseHTTPRequestHandler):
             puntos_destino=puntos_destino,
             marcar_guion_cero=marcar_guion_cero,
             registros=registros,
+        )
+        self.send_json({'success': True, **report}, status=201)
+
+    def handle_moodle_curso_preview(self, curso_id):
+        if not curso_id:
+            self.send_json({'error': 'curso_id requerido'}, status=400)
+            return
+        data = self._read_binary_body()
+        filename = unquote(self.headers.get('X-Filename', 'calificaciones.ods'))
+        ext = os.path.splitext(filename)[1].lower() or '.ods'
+        with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
+            tmp.write(data)
+            tmp_path = tmp.name
+        try:
+            preview = previsualizar_curso_moodle(tmp_path, filename, curso_id)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        self.send_json({'success': True, **preview})
+
+    def handle_importar_curso_moodle(self, curso_id, body):
+        unidades_plan = body.get('unidades') or []
+        registros = body.get('registros') or []
+        agregar_faltantes = bool(body.get('agregar_faltantes', True))
+        marcar_guion_cero = bool(body.get('marcar_guion_cero', True))
+        configurar_asistencia = bool(body.get('configurar_asistencia', False))
+        actualizar_existentes = bool(body.get('actualizar_existentes', True))
+
+        report = importar_curso_moodle_confirmado(
+            curso_id=curso_id,
+            unidades_plan=unidades_plan,
+            registros=registros,
+            agregar_faltantes=agregar_faltantes,
+            marcar_guion_cero=marcar_guion_cero,
+            configurar_asistencia=configurar_asistencia,
+            actualizar_existentes=actualizar_existentes,
         )
         self.send_json({'success': True, **report}, status=201)
 

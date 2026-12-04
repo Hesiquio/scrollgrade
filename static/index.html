@@ -816,6 +816,53 @@
     .status-chip-ok { background: rgba(34, 197, 94, 0.15); color: #4ade80; }
     .status-chip-risk { background: rgba(239, 68, 68, 0.16); color: #f87171; }
 
+    /* PESTAÑA IMPORTAR CURSO COMPLETO DE MOODLE */
+    .import-dropzone {
+      border: 2px dashed rgba(56, 189, 248, 0.45);
+      border-radius: 12px;
+      padding: 34px 20px;
+      text-align: center;
+      background: rgba(56, 189, 248, 0.04);
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .import-dropzone:hover, .import-dropzone.dragover {
+      border-color: var(--primary);
+      background: rgba(56, 189, 248, 0.1);
+    }
+    .import-unit-card {
+      background: var(--bg-main);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+    .import-unit-card.excluded {
+      opacity: 0.52;
+    }
+    .import-unit-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-color);
+    }
+    .import-mini-input {
+      background: var(--bg-card);
+      color: var(--text-main);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 0.82rem;
+    }
+    .import-mini-input:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+
     /* VISTA RESUMEN Y SUMA DE UNIDAD (CON TABLA RESPONSIVA MODERNA) */
     .summary-view, .manage-view {
       display: none;
@@ -1652,6 +1699,9 @@
         <button type="button" class="nav-tab-btn" id="tab-btn-course" onclick="switchView('course')">
           🏆 Concentrado
         </button>
+        <button type="button" class="nav-tab-btn" id="tab-btn-import" onclick="switchView('import')">
+          📥 Importar Curso
+        </button>
         <button type="button" class="nav-tab-btn" id="tab-btn-manage" onclick="switchView('manage')">
           ⚙️ Gestionar
         </button>
@@ -1947,6 +1997,107 @@
             <thead id="course-table-head"></thead>
             <tbody id="course-table-body"></tbody>
           </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VISTA 2C: IMPORTAR CURSO COMPLETO DESDE MOODLE (.ODS / .XLSX / .CSV) -->
+    <section class="summary-view" id="import-view">
+      <div class="panel-card">
+        <div class="summary-header">
+          <div>
+            <h2 id="import-course-title" style="font-size:1.15rem; color:#fff; margin-bottom:4px;">📥 Importar Curso Completo desde Moodle</h2>
+            <p id="import-course-subtitle" style="color:var(--text-muted); font-size:0.82rem;">Sube el libro de calificaciones de Moodle (.ods, .xlsx o .csv) para crear automáticamente todas las unidades, actividades y calificaciones del curso (sin asistencias).</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary" onclick="switchView('manage'); switchManageTab('cursos');">
+              ⚙️ Crear / Elegir Curso
+            </button>
+            <button type="button" class="btn btn-primary" id="btn-import-course-reset" style="display:none;" onclick="resetImportCourseView()">
+              🔄 Subir otro archivo
+            </button>
+          </div>
+        </div>
+
+        <div id="import-course-banner" style="padding:10px 14px; border-radius:8px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.35); font-size:0.84rem; color:var(--text-main); margin-bottom:16px; line-height:1.5;"></div>
+
+        <!-- ZONA DE CARGA -->
+        <div id="import-course-upload-wrap">
+          <div class="import-dropzone" id="import-course-dropzone"
+               onclick="document.getElementById('import-course-file').click()"
+               ondragover="event.preventDefault(); this.classList.add('dragover');"
+               ondragleave="this.classList.remove('dragover');"
+               ondrop="handleImportCourseDrop(event)">
+            <div style="font-size:2.2rem; margin-bottom:8px;">📂</div>
+            <div style="font-size:1rem; font-weight:700; color:#fff; margin-bottom:6px;">
+              Arrastra aquí tu archivo de calificaciones de Moodle o haz clic para examinar
+            </div>
+            <div style="font-size:0.82rem; color:var(--text-muted); max-width:620px; margin:0 auto; line-height:1.5;">
+              Acepta <strong>.ods</strong> (Hoja de cálculo OpenDocument), <strong>.xlsx</strong> (Excel) o <strong>.csv</strong>.<br>
+              Detecta automáticamente <code>Total TEMA 1..N</code> para separar cada unidad, descarta totales y asistencias para evitar duplicados, y te deja revisar todo antes de guardar.
+            </div>
+            <input type="file" id="import-course-file" accept=".ods,.xlsx,.csv" style="display:none;" onchange="handleImportCourseFile(this)">
+          </div>
+        </div>
+
+        <!-- BANNER DE RESULTADO TRAS IMPORTAR -->
+        <div id="import-course-result" style="display:none; margin-top:16px; padding:16px; border-radius:10px; background:rgba(34,197,94,0.1); border:1px solid rgba(34,197,94,0.45);"></div>
+
+        <!-- VISTA PREVIA DE UNIDADES Y ACTIVIDADES -->
+        <div id="import-course-preview" style="display:none;">
+          <div class="course-kpi-grid" id="import-course-kpis"></div>
+
+          <div class="recalc-box" style="display:block; margin-bottom:16px;">
+            <label style="margin-bottom:8px;">
+              <input type="checkbox" id="imp-cur-add-missing" checked>
+              <span><strong>Agregar automáticamente alumnos faltantes</strong> al grupo (ideal si el curso/grupo es nuevo en ScrollGrade)</span>
+            </label>
+            <label style="margin-bottom:8px;">
+              <input type="checkbox" id="imp-cur-dash-zero" checked>
+              <span>Convertir <code>-</code> (sin entregar en Moodle) a calificación <strong>0</strong></span>
+            </label>
+            <label style="margin-bottom:8px;">
+              <input type="checkbox" id="imp-cur-set-asist" checked>
+              <span>Preconfigurar puntos restantes (ej. <code>100 − 95 = 5 pts</code>) como valor de asistencia en cada unidad para cuando subas tus asistencias</span>
+            </label>
+            <label>
+              <input type="checkbox" id="imp-cur-update-existing" checked>
+              <span>Actualizar calificaciones si ya existe una tarea con el mismo título en esa unidad (evita duplicados al re-importar)</span>
+            </label>
+          </div>
+
+          <div id="import-course-ignored-note" style="display:none; padding:8px 12px; border-radius:8px; background:rgba(245,158,11,0.09); border:1px solid rgba(245,158,11,0.32); font-size:0.78rem; color:#fde68a; margin-bottom:14px;"></div>
+
+          <div id="import-course-units-list"></div>
+
+          <details style="margin:14px 0 18px; background:var(--bg-main); border:1px solid var(--border-color); border-radius:8px; padding:10px 14px;">
+            <summary style="cursor:pointer; font-size:0.84rem; font-weight:700; color:var(--primary);" id="import-course-students-summary">
+              👥 Ver detalle de estudiantes detectados
+            </summary>
+            <div style="max-height:240px; overflow-y:auto; margin-top:10px;">
+              <table class="summary-table" style="font-size:0.78rem;">
+                <thead>
+                  <tr>
+                    <th style="width:45px;">#</th>
+                    <th style="width:110px;">Matrícula</th>
+                    <th>Nombre</th>
+                    <th style="width:140px;">Estado</th>
+                  </tr>
+                </thead>
+                <tbody id="import-course-students-tbody"></tbody>
+              </table>
+            </div>
+          </details>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding-top:12px; border-top:1px solid var(--border-color);">
+            <span id="import-course-footer-summary" style="font-size:0.84rem; color:var(--text-muted);"></span>
+            <div style="display:flex; gap:10px;">
+              <button type="button" class="btn btn-secondary" onclick="resetImportCourseView()">Cancelar</button>
+              <button type="button" class="btn btn-success" id="btn-confirm-import-course" onclick="confirmarImportarCursoMoodle()">
+                ✅ Importar Curso Completo
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -2841,6 +2992,9 @@
       if (document.getElementById('course-view').style.display === 'block' && currentCursoId) {
         await loadCourseConcentrado();
       }
+      if (document.getElementById('import-view').style.display === 'block') {
+        renderImportCourseHeader();
+      }
     }
 
     function renderContextSelectors() {
@@ -3460,12 +3614,14 @@
       document.getElementById('attendance-view').style.display = viewName === 'attendance' ? 'block' : 'none';
       document.getElementById('summary-view').style.display = viewName === 'summary' ? 'block' : 'none';
       document.getElementById('course-view').style.display = viewName === 'course' ? 'block' : 'none';
+      document.getElementById('import-view').style.display = viewName === 'import' ? 'block' : 'none';
       document.getElementById('manage-view').style.display = viewName === 'manage' ? 'block' : 'none';
 
       document.getElementById('tab-btn-feed').classList.toggle('active', viewName === 'feed');
       document.getElementById('tab-btn-attendance').classList.toggle('active', viewName === 'attendance');
       document.getElementById('tab-btn-summary').classList.toggle('active', viewName === 'summary');
       document.getElementById('tab-btn-course').classList.toggle('active', viewName === 'course');
+      document.getElementById('tab-btn-import').classList.toggle('active', viewName === 'import');
       document.getElementById('tab-btn-manage').classList.toggle('active', viewName === 'manage');
 
       if (viewName === 'feed' && attendanceDirty && currentTareaId) {
@@ -3475,6 +3631,7 @@
       if (viewName === 'attendance') await loadAttendance();
       if (viewName === 'summary') await loadSummary();
       if (viewName === 'course') await loadCourseConcentrado();
+      if (viewName === 'import') renderImportCourseHeader();
       if (viewName === 'manage') renderManageViews();
     }
 
@@ -4772,6 +4929,322 @@
       } finally {
         btnCsv.disabled = false;
         btnXlsx.disabled = false;
+      }
+    }
+
+    // =========================================================================
+    // PESTAÑA DEDICADA: IMPORTAR CURSO COMPLETO DESDE MOODLE (.ODS / .XLSX / .CSV)
+    // =========================================================================
+    let currentImportCoursePreview = null;
+    let currentImportCourseCursoId = null;
+
+    function renderImportCourseHeader() {
+      const banner = document.getElementById('import-course-banner');
+      if (!currentCursoId || !appInfo) {
+        banner.innerHTML = `<strong>⚠️ Sin curso seleccionado.</strong> Primero crea o selecciona la materia y grupo destino en la barra superior (o en <strong>⚙️ Gestionar → Mis Cursos</strong>).`;
+        document.getElementById('import-course-upload-wrap').style.display = 'none';
+        document.getElementById('import-course-preview').style.display = 'none';
+        return;
+      }
+
+      const curso = (appInfo.cursos || []).find(c => c.id === currentCursoId);
+      if (!curso) return;
+
+      if (currentImportCourseCursoId && currentImportCourseCursoId !== currentCursoId) {
+        currentImportCoursePreview = null;
+        currentImportCourseCursoId = null;
+        document.getElementById('import-course-preview').style.display = 'none';
+        document.getElementById('import-course-result').style.display = 'none';
+        document.getElementById('btn-import-course-reset').style.display = 'none';
+      }
+
+      const cod = curso.materia_codigo ? `[${escapeHtml(curso.materia_codigo)}] ` : '';
+      document.getElementById('import-course-title').textContent =
+        `📥 Importar Curso desde Moodle — ${curso.materia_nombre} (${curso.grupo_codigo})`;
+      banner.innerHTML = `
+        Curso destino: <strong>${cod}${escapeHtml(curso.materia_nombre)}</strong> • Grupo <strong>${escapeHtml(curso.grupo_codigo)}</strong>${curso.periodo ? ' • ' + escapeHtml(curso.periodo) : ''}<br>
+        Actualmente tiene <strong>${curso.total_alumnos || 0} alumno(s)</strong> y <strong>${curso.total_unidades || 0} unidad(es)</strong>.
+        ${(curso.total_alumnos || 0) === 0 ? ' <span style="color:#4ade80;">(Al subir el archivo de Moodle los alumnos se agregarán automáticamente al grupo.)</span>' : ''}
+      `;
+
+      if (!currentImportCoursePreview) {
+        document.getElementById('import-course-upload-wrap').style.display = 'block';
+      }
+    }
+
+    function resetImportCourseView() {
+      currentImportCoursePreview = null;
+      currentImportCourseCursoId = null;
+      document.getElementById('import-course-file').value = '';
+      document.getElementById('import-course-preview').style.display = 'none';
+      document.getElementById('import-course-result').style.display = 'none';
+      document.getElementById('btn-import-course-reset').style.display = 'none';
+      document.getElementById('import-course-upload-wrap').style.display = 'block';
+      renderImportCourseHeader();
+    }
+
+    function handleImportCourseDrop(event) {
+      event.preventDefault();
+      document.getElementById('import-course-dropzone').classList.remove('dragover');
+      const file = event.dataTransfer?.files?.[0];
+      if (file) cargarPreviewCursoMoodle(file);
+    }
+
+    function handleImportCourseFile(input) {
+      const file = input.files?.[0];
+      input.value = '';
+      if (file) cargarPreviewCursoMoodle(file);
+    }
+
+    async function cargarPreviewCursoMoodle(file) {
+      if (!currentCursoId) {
+        showToast('Selecciona o crea un curso destino primero', 'error');
+        return;
+      }
+      const dz = document.getElementById('import-course-dropzone');
+      dz.style.opacity = '0.6';
+      showToast(`Analizando ${file.name}...`, 'success');
+
+      try {
+        const res = await fetch(`/api/cursos/${currentCursoId}/moodle_curso_preview`, {
+          method: 'POST',
+          headers: { 'X-Filename': encodeURIComponent(file.name) },
+          body: file
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'No se pudo analizar el archivo de Moodle');
+        }
+
+        currentImportCoursePreview = data;
+        currentImportCourseCursoId = currentCursoId;
+
+        document.getElementById('import-course-upload-wrap').style.display = 'none';
+        document.getElementById('import-course-result').style.display = 'none';
+        document.getElementById('import-course-preview').style.display = 'block';
+        document.getElementById('btn-import-course-reset').style.display = 'inline-flex';
+
+        document.getElementById('imp-cur-add-missing').checked = true;
+        document.getElementById('imp-cur-dash-zero').checked = true;
+        document.getElementById('imp-cur-set-asist').checked = true;
+        document.getElementById('imp-cur-update-existing').checked = true;
+
+        renderImportCoursePreview();
+        showToast(`✓ Detectadas ${data.unidades.length} unidad(es) y ${data.total_alumnos_archivo} alumno(s)`, 'success');
+      } catch (e) {
+        showToast(e.message, 'error');
+      } finally {
+        dz.style.opacity = '1';
+      }
+    }
+
+    function renderImportCoursePreview() {
+      const data = currentImportCoursePreview;
+      if (!data) return;
+
+      const unitsIncluded = data.unidades.filter(u => u.incluir);
+      const totalActs = unitsIncluded.reduce((acc, u) => acc + u.actividades.filter(a => a.incluir).length, 0);
+
+      document.getElementById('import-course-kpis').innerHTML = `
+        <div class="course-kpi-card">
+          <div class="course-kpi-label">Unidades a importar</div>
+          <div class="course-kpi-val" style="color:var(--primary);">${unitsIncluded.length} <span style="font-size:0.82rem; color:var(--text-muted);">/ ${data.unidades.length}</span></div>
+          <div class="course-kpi-sub">Separadas por Total TEMA</div>
+        </div>
+        <div class="course-kpi-card">
+          <div class="course-kpi-label">Actividades / Tareas</div>
+          <div class="course-kpi-val" style="color:#4ade80;">${totalActs}</div>
+          <div class="course-kpi-sub">Sin totales ni asistencias</div>
+        </div>
+        <div class="course-kpi-card">
+          <div class="course-kpi-label">Alumnos Emparejados</div>
+          <div class="course-kpi-val" style="color:#4ade80;">${data.emparejados}</div>
+          <div class="course-kpi-sub">Ya existen en el grupo</div>
+        </div>
+        <div class="course-kpi-card">
+          <div class="course-kpi-label">Alumnos Nuevos</div>
+          <div class="course-kpi-val" style="color:${data.nuevos_detectados > 0 ? '#fbbf24' : '#94a3b8'};">${data.nuevos_detectados}</div>
+          <div class="course-kpi-sub">${data.nuevos_detectados > 0 ? 'Se agregarán al grupo' : 'Todos ya registrados'}</div>
+        </div>
+      `;
+
+      const ignNote = document.getElementById('import-course-ignored-note');
+      if (data.totales_ignorados && data.totales_ignorados.length) {
+        ignNote.style.display = 'block';
+        ignNote.innerHTML = `ℹ️ Columnas de resumen descartadas automáticamente (se usaron solo para agrupar temas, evitando duplicar asistencias): <strong>${data.totales_ignorados.map(t => escapeHtml(t)).join(' • ')}</strong>`;
+      } else {
+        ignNote.style.display = 'none';
+      }
+
+      const unitsListEl = document.getElementById('import-course-units-list');
+      unitsListEl.innerHTML = data.unidades.map((u, uIdx) => {
+        const activeActs = u.actividades.filter(a => a.incluir);
+        const sumaPts = Math.round(activeActs.reduce((acc, a) => acc + (parseFloat(a.puntos_maximos) || 0), 0) * 100) / 100;
+        const restante = Math.round((100 - sumaPts) * 100) / 100;
+        u.suma_puntos = sumaPts;
+        u.asistencia_sugerida = (restante > 0 && restante <= 30) ? restante : 0;
+
+        const badgeExist = u.existe_en_bd
+          ? `<span class="pill pill-blue" title="Se reutilizará esta unidad existente en el curso">Ya existe (${u.tareas_existentes_bd} tarea/s)</span>`
+          : `<span class="pill" style="background:rgba(34,197,94,0.16); color:#4ade80;">Nueva Unidad</span>`;
+
+        const asistHint = u.asistencia_sugerida > 0
+          ? `<span style="color:#38bdf8; font-size:0.78rem; font-weight:600;">+${u.asistencia_sugerida} pts libres para Asistencia</span>`
+          : '';
+
+        const rowsHtml = u.actividades.map((a, aIdx) => `
+          <tr style="${a.incluir ? '' : 'opacity:0.45;'}">
+            <td style="text-align:center; width:40px;">
+              <input type="checkbox" ${a.incluir ? 'checked' : ''} onchange="toggleImpAct(${uIdx}, ${aIdx}, this.checked)">
+            </td>
+            <td>
+              <input type="text" class="import-mini-input" style="width:100%; min-width:220px;" value="${escapeHtml(a.titulo)}"
+                onchange="updateImpActField(${uIdx}, ${aIdx}, 'titulo', this.value)">
+              ${a.es_asistencia ? '<div style="font-size:0.7rem; color:#fbbf24; margin-top:2px;">⚠️ Columna de asistencia detectada (excluida por defecto)</div>' : ''}
+            </td>
+            <td style="width:125px;">
+              <select class="import-mini-input" onchange="updateImpActField(${uIdx}, ${aIdx}, 'tipo', this.value)">
+                <option value="tarea" ${a.tipo !== 'examen' ? 'selected' : ''}>📄 Tarea</option>
+                <option value="examen" ${a.tipo === 'examen' ? 'selected' : ''}>📝 Examen</option>
+              </select>
+            </td>
+            <td style="width:95px; text-align:center;">
+              <input type="number" class="import-mini-input" style="width:74px; text-align:center;" min="1" max="100" step="any"
+                value="${a.puntos_maximos}" onchange="updateImpActField(${uIdx}, ${aIdx}, 'puntos_maximos', parseFloat(this.value) || 0)">
+            </td>
+            <td style="text-align:center; font-size:0.78rem; color:var(--text-muted); width:110px;">
+              ${a.con_nota} / ${a.con_nota + a.sin_nota} con nota
+            </td>
+          </tr>
+        `).join('');
+
+        return `
+          <div class="import-unit-card ${u.incluir ? '' : 'excluded'}">
+            <div class="import-unit-header">
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <input type="checkbox" ${u.incluir ? 'checked' : ''} onchange="toggleImpUnit(${uIdx}, this.checked)">
+                <strong style="color:var(--primary); font-size:0.88rem;">U${u.numero}</strong>
+                <input type="text" class="import-mini-input" style="width:180px; font-weight:700;" value="${escapeHtml(u.nombre)}"
+                  onchange="updateImpUnitName(${uIdx}, this.value)">
+                ${badgeExist}
+              </div>
+              <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                <span style="font-size:0.8rem; color:var(--text-main);">Suma actividades: <strong>${sumaPts} pts</strong></span>
+                ${asistHint}
+              </div>
+            </div>
+            <div style="overflow-x:auto;">
+              <table class="summary-table" style="font-size:0.8rem;">
+                <thead>
+                  <tr>
+                    <th style="text-align:center; width:40px;">Inc.</th>
+                    <th>Actividad / Tarea</th>
+                    <th style="width:125px;">Tipo</th>
+                    <th style="text-align:center; width:95px;">Pts Máx</th>
+                    <th style="text-align:center; width:110px;">Entregas</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('import-course-students-summary').textContent =
+        `👥 Ver detalle de ${data.registros.length} estudiantes detectados (${data.emparejados} en grupo, ${data.nuevos_detectados} nuevos)`;
+
+      document.getElementById('import-course-students-tbody').innerHTML = data.registros.map((r, i) => `
+        <tr>
+          <td style="color:var(--text-dim);">${i + 1}</td>
+          <td style="font-family:var(--font-mono);">${escapeHtml(r.matricula || '—')}</td>
+          <td>${escapeHtml(r.nombre_completo)}</td>
+          <td>
+            ${r.matched
+              ? `<span class="status-chip status-chip-ok">✓ En grupo (${r.metodo})</span>`
+              : `<span class="status-chip" style="background:rgba(245,158,11,0.16); color:#fbbf24;">+ Nuevo alumno</span>`}
+          </td>
+        </tr>
+      `).join('');
+
+      document.getElementById('import-course-footer-summary').textContent =
+        `Listo para importar ${unitsIncluded.length} unidad(es) y ${totalActs} actividad(es) para ${data.registros.length} estudiante(s).`;
+      document.getElementById('btn-confirm-import-course').disabled = totalActs === 0;
+    }
+
+    function toggleImpUnit(uIdx, checked) {
+      if (!currentImportCoursePreview) return;
+      currentImportCoursePreview.unidades[uIdx].incluir = checked;
+      renderImportCoursePreview();
+    }
+
+    function updateImpUnitName(uIdx, val) {
+      if (!currentImportCoursePreview) return;
+      currentImportCoursePreview.unidades[uIdx].nombre = val.trim() || `Unidad ${currentImportCoursePreview.unidades[uIdx].numero}`;
+    }
+
+    function toggleImpAct(uIdx, aIdx, checked) {
+      if (!currentImportCoursePreview) return;
+      currentImportCoursePreview.unidades[uIdx].actividades[aIdx].incluir = checked;
+      renderImportCoursePreview();
+    }
+
+    function updateImpActField(uIdx, aIdx, field, val) {
+      if (!currentImportCoursePreview) return;
+      currentImportCoursePreview.unidades[uIdx].actividades[aIdx][field] = val;
+      if (field === 'puntos_maximos') renderImportCoursePreview();
+    }
+
+    async function confirmarImportarCursoMoodle() {
+      if (!currentCursoId || !currentImportCoursePreview) return;
+      const btn = document.getElementById('btn-confirm-import-course');
+      btn.disabled = true;
+      btn.textContent = '⏳ Importando curso...';
+
+      try {
+        const res = await fetch(`/api/cursos/${currentCursoId}/importar_curso_moodle`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            unidades: currentImportCoursePreview.unidades,
+            registros: currentImportCoursePreview.registros,
+            agregar_faltantes: document.getElementById('imp-cur-add-missing').checked,
+            marcar_guion_cero: document.getElementById('imp-cur-dash-zero').checked,
+            configurar_asistencia: document.getElementById('imp-cur-set-asist').checked,
+            actualizar_existentes: document.getElementById('imp-cur-update-existing').checked
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Error al importar el curso de Moodle');
+        }
+
+        currentImportCoursePreview = null;
+        document.getElementById('import-course-preview').style.display = 'none';
+        const resBox = document.getElementById('import-course-result');
+        resBox.style.display = 'block';
+        resBox.innerHTML = `
+          <h3 style="color:#4ade80; margin:0 0 8px; font-size:1rem;">✅ ¡Curso importado correctamente desde Moodle!</h3>
+          <p style="font-size:0.86rem; color:var(--text-main); margin:0 0 12px; line-height:1.6;">
+            • <strong>${data.unidades_creadas}</strong> unidad(es) creadas${data.unidades_reutilizadas ? ` y <strong>${data.unidades_reutilizadas}</strong> reutilizadas` : ''}<br>
+            • <strong>${data.tareas_creadas}</strong> actividad(es) creadas${data.tareas_actualizadas ? ` y <strong>${data.tareas_actualizadas}</strong> actualizadas` : ''}<br>
+            • <strong>${data.alumnos_procesados}</strong> alumno(s) procesados${data.alumnos_agregados ? ` (<strong>+${data.alumnos_agregados}</strong> agregados al grupo)` : ''}<br>
+            • <strong>${data.calificaciones_guardadas}</strong> calificaciones guardadas (${data.sin_entregar} sin entregar)
+          </p>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-success" onclick="switchView('attendance')">📅 Ir a subir Asistencias</button>
+            <button type="button" class="btn btn-primary" onclick="switchView('course')">🏆 Ver Concentrado</button>
+            <button type="button" class="btn btn-secondary" onclick="resetImportCourseView()">📂 Importar otro archivo</button>
+          </div>
+        `;
+
+        showToast(`✓ Curso importado: ${data.tareas_creadas + data.tareas_actualizadas} actividades y ${data.calificaciones_guardadas} calificaciones`, 'success');
+        await refreshAll({ cursoId: currentCursoId });
+      } catch (e) {
+        showToast(e.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✅ Importar Curso Completo';
       }
     }
 

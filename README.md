@@ -4,6 +4,13 @@
 
 ---
 
+## Novedades en v2.8
+
+- **Pestaña Dedicada `📥 Importar Curso` (Libro Completo de Moodle `.ods` / `.xlsx` / `.csv`)**:
+  - Ubicada justo al lado de **`🏆 Concentrado`** para subir de un solo golpe todas las unidades, tareas, foros y exámenes de un curso completo exportado desde Moodle.
+  - Detecta automáticamente los bloques por tema usando las columnas `Total TEMA 1..N` / `Total Unidad 1..N` como separadores y **descarta totales y columnas de asistencia** para que no se arrastren asistencias ocultas ni se dupliquen con el módulo `📅 Asistencia`.
+  - Vista previa interactiva por unidad para editar títulos, tipo (`📄 Tarea` / `📝 Examen`), puntajes máximos e incluir/excluir actividades, con **alta automática de alumnos faltantes**, conversión de `-` a `0`, preconfiguración opcional de puntos libres para asistencia (`100 - suma tareas`) y actualización idempotente sin duplicar tareas al re-importar.
+
 ## Novedades en v2.7
 
 - **Exportador Directo CSV para SITSE (`🏛️ Exportar CSV SITSE`)**:

@@ -1166,6 +1166,8 @@ def _limpiar_titulo_moodle(raw_header):
     s = (raw_header or '').strip()
     # Quitar sufijos típicos de Moodle como (Real), (Porcentaje), (Letra)
     s = re.sub(r'\s*\((Real|Porcentaje|Percentage|Letra|Letter)\)\s*$', '', s, flags=re.IGNORECASE).strip()
+    # Limpiar "Foro:Valoración para Foro: ..." -> "Foro: ..."
+    s = re.sub(r'^Foro\s*:\s*Valoraci[oó]n\s+para\s+Foro\s*:\s*', 'Foro: ', s, flags=re.IGNORECASE).strip()
     # Quitar prefijos duplicados como "Examen:Examen ..." o "Cuestionario:Cuestionario ..."
     s = re.sub(r'^(Examen|Cuestionario|Tarea|Actividad|Quiz)\s*:\s*(?=\1\b)', '', s, flags=re.IGNORECASE).strip()
     # Si queda "Tarea: ...", limpiarlo de forma legible
@@ -1282,6 +1284,7 @@ def parsear_calificaciones_moodle(file_path, filename=''):
 
         filas_alumnos.append({
             'nombre_moodle': full_name,
+            'nombre_oficial': ' '.join(f"{apellido_part} {nombre_part}".split()).upper() if apellido_part else full_name.upper(),
             'email': email_val,
             'matricula_candidata': matricula_candidata,
             'scores': scores_by_col,
@@ -1447,6 +1450,372 @@ def importar_moodle_confirmado(unidad_id, titulo, tipo, puntos_moodle, puntos_de
         'puntos_maximos': puntos_destino_f,
         'importados': importados,
         'sin_presentar': sin_presentar,
+    }
+
+
+def _detectar_separador_unidad_moodle(header_raw, titulo_clean):
+    """
+    Detecta columnas de resumen por tema/unidad en Moodle:
+    ej. 'Total TEMA 1 (Real)', 'Total Unidad 2 (Real)', 'Total U3'.
+    Retorna el número entero de unidad si es un total de tema/unidad, o None si es una actividad real.
+    """
+    for txt in (titulo_clean or '', header_raw or ''):
+        m = re.search(r'\bTOTAL\s+(?:DEL?\s+)?(?:TEMA|UNIDAD|U)\s*\.?\s*(\d+)\b', txt.strip(), flags=re.IGNORECASE)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def previsualizar_curso_moodle(file_path, filename, curso_id):
+    """
+    Parsea un libro completo de calificaciones de Moodle (.ods/.xlsx/.csv),
+    agrupa automáticamente las actividades por Unidad usando los separadores 'Total TEMA N'
+    (descartando las columnas de totales para no arrastrar asistencias ocultas),
+    marca columnas de Asistencia como excluidas por defecto y empareja alumnos contra el grupo del curso.
+    """
+    parsed = parsear_calificaciones_moodle(file_path, filename)
+
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT c.id, c.grupo_id, c.periodo, g.codigo as grupo_codigo,
+               m.nombre as materia_nombre, m.codigo as materia_codigo
+        FROM cursos c
+        JOIN grupos g ON c.grupo_id = g.id
+        JOIN materias m ON c.materia_id = m.id
+        WHERE c.id = ?
+    """, (curso_id,))
+    curso = cur.fetchone()
+    if not curso:
+        conn.close()
+        raise ValueError(f"Curso ID {curso_id} no encontrado")
+
+    cur.execute("""
+        SELECT u.id, u.numero, u.nombre,
+               (SELECT COUNT(*) FROM tareas t WHERE t.unidad_id = u.id) as total_tareas
+        FROM unidades u
+        WHERE u.curso_id = ?
+        ORDER BY u.numero ASC, u.id ASC
+    """, (curso_id,))
+    unidades_bd = {int(r['numero']): dict(r) for r in cur.fetchall()}
+
+    cur.execute("""
+        SELECT e.id, e.matricula, e.nombre_completo, ge.numero_lista
+        FROM grupo_estudiantes ge
+        JOIN estudiantes e ON ge.estudiante_id = e.id
+        WHERE ge.grupo_id = ?
+        ORDER BY ge.numero_lista ASC, e.nombre_completo ASC
+    """, (curso['grupo_id'],))
+    alumnos_bd = [dict(r) for r in cur.fetchall()]
+    conn.close()
+
+    # 1. Agrupar columnas en unidades usando 'Total TEMA N' / 'Total Unidad N' como separadores
+    unidades_detectadas = []
+    bloque_actual = []
+    totales_ignorados = []
+    usados_nums = set()
+
+    def _build_actividad(col):
+        hu = (col['header_raw'] or '').upper()
+        es_asist = any(k in hu for k in ('ASISTENCIA', 'ATTENDANCE', 'INASISTENCIA'))
+        return {
+            'col_idx': col['col_idx'],
+            'header_raw': col['header_raw'],
+            'titulo': col['titulo'],
+            'tipo': col['tipo'],
+            'puntos_maximos': col['max_detectado'],
+            'max_detectado': col['max_detectado'],
+            'con_nota': col['con_nota'],
+            'sin_nota': col['sin_nota'],
+            'es_asistencia': es_asist,
+            'incluir': not es_asist,
+        }
+
+    for col in parsed['columnas']:
+        u_num = _detectar_separador_unidad_moodle(col['header_raw'], col['titulo'])
+        if u_num is not None:
+            totales_ignorados.append(col['header_raw'])
+            if bloque_actual:
+                existente = unidades_bd.get(u_num)
+                suma_act = round(sum(a['puntos_maximos'] for a in bloque_actual if a['incluir']), 2)
+                restante = round(100.0 - suma_act, 2)
+                asist_sug = restante if (0 < restante <= 30) else 0
+                unidades_detectadas.append({
+                    'numero': u_num,
+                    'nombre': existente['nombre'] if existente else f"Unidad {u_num}",
+                    'existe_en_bd': bool(existente),
+                    'unidad_id_bd': existente['id'] if existente else None,
+                    'tareas_existentes_bd': existente['total_tareas'] if existente else 0,
+                    'incluir': True,
+                    'suma_puntos': suma_act,
+                    'asistencia_sugerida': asist_sug,
+                    'actividades': bloque_actual,
+                })
+                usados_nums.add(u_num)
+                bloque_actual = []
+            continue
+
+        # Ignorar también totales genéricos de categoría que no traigan número
+        if re.match(r'^TOTAL\b', (col['titulo'] or '').strip(), flags=re.IGNORECASE):
+            totales_ignorados.append(col['header_raw'])
+            continue
+
+        bloque_actual.append(_build_actividad(col))
+
+    if bloque_actual:
+        nxt_num = (max(usados_nums) + 1) if usados_nums else 1
+        existente = unidades_bd.get(nxt_num)
+        suma_act = round(sum(a['puntos_maximos'] for a in bloque_actual if a['incluir']), 2)
+        restante = round(100.0 - suma_act, 2)
+        asist_sug = restante if (0 < restante <= 30) else 0
+        unidades_detectadas.append({
+            'numero': nxt_num,
+            'nombre': existente['nombre'] if existente else f"Unidad {nxt_num}",
+            'existe_en_bd': bool(existente),
+            'unidad_id_bd': existente['id'] if existente else None,
+            'tareas_existentes_bd': existente['total_tareas'] if existente else 0,
+            'incluir': True,
+            'suma_puntos': suma_act,
+            'asistencia_sugerida': asist_sug,
+            'actividades': bloque_actual,
+        })
+
+    # 2. Emparejar alumnos contra el grupo actual (y preparar alta automática para faltantes)
+    by_matricula = {str(a['matricula']).strip().upper(): a for a in alumnos_bd}
+    registros = []
+    emparejados_count = 0
+    nuevos_count = 0
+
+    for fila in parsed['filas']:
+        al = None
+        metodo = 'nuevo'
+        mat_cand = (fila['matricula_candidata'] or '').strip().upper()
+        if mat_cand and mat_cand in by_matricula:
+            al = by_matricula[mat_cand]
+            metodo = 'matricula'
+        if not al and fila['nombre_moodle'] and alumnos_bd:
+            al, _ = _match_student(fila['nombre_moodle'], alumnos_bd)
+            if al:
+                metodo = 'nombre'
+
+        scores_clean = {str(k): v['valor'] for k, v in fila['scores'].items()}
+
+        if al:
+            emparejados_count += 1
+            registros.append({
+                'estudiante_id': al['id'],
+                'matched': True,
+                'metodo': metodo,
+                'numero_lista': al['numero_lista'],
+                'matricula': al['matricula'],
+                'nombre_completo': al['nombre_completo'],
+                'email': fila['email'],
+                'scores': scores_clean,
+            })
+        else:
+            nuevos_count += 1
+            registros.append({
+                'estudiante_id': None,
+                'matched': False,
+                'metodo': 'nuevo',
+                'numero_lista': None,
+                'matricula': mat_cand,
+                'nombre_completo': fila.get('nombre_oficial') or fila['nombre_moodle'].upper(),
+                'email': fila['email'],
+                'scores': scores_clean,
+            })
+
+    return {
+        'curso': dict(curso),
+        'total_alumnos_grupo': len(alumnos_bd),
+        'total_alumnos_archivo': len(registros),
+        'emparejados': emparejados_count,
+        'nuevos_detectados': nuevos_count,
+        'totales_ignorados': totales_ignorados,
+        'unidades': unidades_detectadas,
+        'registros': registros,
+    }
+
+
+def importar_curso_moodle_confirmado(curso_id,
+                                     unidades_plan,
+                                     registros,
+                                     agregar_faltantes=True,
+                                     marcar_guion_cero=True,
+                                     configurar_asistencia=False,
+                                     actualizar_existentes=True):
+    """
+    Importa en una sola transacción todas las unidades, actividades y calificaciones
+    de un curso completo de Moodle (sin sobreescribir sesiones de asistencia).
+    Opcionalmente da de alta en el grupo a los alumnos nuevos del archivo.
+    """
+    if not unidades_plan:
+        raise ValueError('No hay unidades seleccionadas para importar.')
+    if not registros:
+        raise ValueError('No hay registros de estudiantes para importar.')
+
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute("SELECT id, grupo_id FROM cursos WHERE id = ?", (curso_id,))
+    curso = cur.fetchone()
+    if not curso:
+        conn.close()
+        raise ValueError(f"Curso ID {curso_id} no encontrado")
+    grupo_id = curso['grupo_id']
+
+    # 1. Resolver o dar de alta alumnos faltantes
+    cur.execute("SELECT COALESCE(MAX(numero_lista), 0) as mx FROM grupo_estudiantes WHERE grupo_id = ?", (grupo_id,))
+    next_num_lista = int(cur.fetchone()['mx'] or 0) + 1
+
+    alumnos_agregados = 0
+    registros_resueltos = []
+
+    for reg in registros:
+        est_id = reg.get('estudiante_id')
+        if est_id:
+            registros_resueltos.append((int(est_id), reg.get('scores') or {}))
+            continue
+
+        if not agregar_faltantes:
+            continue
+
+        mat = (reg.get('matricula') or '').strip()
+        nom = ' '.join((reg.get('nombre_completo') or '').strip().split()).upper()
+        if not mat or not nom:
+            continue
+
+        cur.execute("""
+            INSERT INTO estudiantes (matricula, nombre_completo)
+            VALUES (?, ?)
+            ON CONFLICT(matricula) DO UPDATE SET nombre_completo = excluded.nombre_completo
+        """, (mat, nom))
+        cur.execute("SELECT id FROM estudiantes WHERE matricula = ?", (mat,))
+        new_est_id = int(cur.fetchone()['id'])
+
+        cur.execute(
+            "SELECT 1 FROM grupo_estudiantes WHERE grupo_id = ? AND estudiante_id = ?",
+            (grupo_id, new_est_id)
+        )
+        if not cur.fetchone():
+            cur.execute(
+                "INSERT INTO grupo_estudiantes (grupo_id, estudiante_id, numero_lista) VALUES (?, ?, ?)",
+                (grupo_id, new_est_id, next_num_lista)
+            )
+            next_num_lista += 1
+            alumnos_agregados += 1
+
+        registros_resueltos.append((new_est_id, reg.get('scores') or {}))
+
+    if not registros_resueltos:
+        conn.close()
+        raise ValueError('Ningún alumno pudo vincularse al grupo. Activa "Agregar alumnos faltantes al grupo" o importa la lista del grupo primero.')
+
+    # 2. Crear/reutilizar unidades, tareas y guardar calificaciones
+    unidades_creadas = 0
+    unidades_reutilizadas = 0
+    tareas_creadas = 0
+    tareas_actualizadas = 0
+    calificaciones_guardadas = 0
+    sin_entregar = 0
+
+    for u_item in unidades_plan:
+        if not u_item.get('incluir', True):
+            continue
+        actividades = [a for a in (u_item.get('actividades') or []) if a.get('incluir', True)]
+        if not actividades:
+            continue
+
+        u_num = int(u_item['numero'])
+        u_nom = (u_item.get('nombre') or f"Unidad {u_num}").strip()
+        asist_pts_sug = float(u_item.get('asistencia_sugerida') or 0.0)
+
+        cur.execute("SELECT id FROM unidades WHERE curso_id = ? AND numero = ?", (curso_id, u_num))
+        u_row = cur.fetchone()
+        if u_row:
+            unidad_id = int(u_row['id'])
+            unidades_reutilizadas += 1
+            if configurar_asistencia and asist_pts_sug > 0:
+                cur.execute("UPDATE unidades SET asistencia_puntos = ? WHERE id = ?", (asist_pts_sug, unidad_id))
+        else:
+            asist_init = asist_pts_sug if (configurar_asistencia and asist_pts_sug > 0) else 0.0
+            cur.execute(
+                "INSERT INTO unidades (curso_id, numero, nombre, asistencia_puntos, asistencia_regla) VALUES (?, ?, ?, ?, 'proporcional')",
+                (curso_id, u_num, u_nom, asist_init)
+            )
+            unidad_id = int(cur.lastrowid)
+            unidades_creadas += 1
+
+        # Mapa de tareas existentes por título en minúsculas para idempotencia
+        cur.execute("SELECT id, titulo FROM tareas WHERE unidad_id = ?", (unidad_id,))
+        tareas_existentes = {r['titulo'].strip().lower(): int(r['id']) for r in cur.fetchall()}
+
+        for act in actividades:
+            col_key = str(act['col_idx'])
+            titulo = (act.get('titulo') or 'Actividad Moodle').strip()
+            tipo = 'examen' if act.get('tipo') == 'examen' else 'tarea'
+            pts_max = float(act.get('puntos_maximos') or 100.0)
+            if pts_max <= 0:
+                pts_max = 100.0
+
+            existing_tid = tareas_existentes.get(titulo.lower()) if actualizar_existentes else None
+            if existing_tid:
+                tarea_id = existing_tid
+                cur.execute(
+                    "UPDATE tareas SET tipo = ?, ponderacion = ?, puntos_maximos = ? WHERE id = ?",
+                    (tipo, pts_max, pts_max, tarea_id)
+                )
+                tareas_actualizadas += 1
+            else:
+                cur.execute(
+                    "INSERT INTO tareas (unidad_id, titulo, descripcion, tipo, ponderacion, puntos_maximos) VALUES (?, ?, ?, ?, ?, ?)",
+                    (unidad_id, titulo, 'Importado de curso Moodle', tipo, pts_max, pts_max)
+                )
+                tarea_id = int(cur.lastrowid)
+                tareas_existentes[titulo.lower()] = tarea_id
+                tareas_creadas += 1
+
+            for est_id, scores_map in registros_resueltos:
+                val = scores_map.get(col_key)
+                if val is not None and val != '':
+                    nota_final = round(float(val), 2)
+                    estado = 'calificado'
+                    obs = ''
+                    calificaciones_guardadas += 1
+                elif marcar_guion_cero:
+                    nota_final = 0.0
+                    estado = 'no_entrego'
+                    obs = 'No presentó en Moodle'
+                    sin_entregar += 1
+                else:
+                    nota_final = None
+                    estado = 'pendiente'
+                    obs = ''
+                    sin_entregar += 1
+
+                cur.execute("""
+                    INSERT INTO entregas (tarea_id, estudiante_id, moodle_folder, pdf_filename, total_paginas, calificacion, observaciones, estado, fecha_calificacion)
+                    VALUES (?, ?, 'MOODLE_IMPORT', 'Calificación importada de Moodle', 0, ?, ?, ?, datetime('now', 'localtime'))
+                    ON CONFLICT(tarea_id, estudiante_id) DO UPDATE SET
+                        calificacion = excluded.calificacion,
+                        observaciones = excluded.observaciones,
+                        estado = excluded.estado,
+                        fecha_calificacion = excluded.fecha_calificacion
+                """, (tarea_id, est_id, nota_final, obs, estado))
+
+    conn.commit()
+    conn.close()
+
+    return {
+        'curso_id': curso_id,
+        'alumnos_agregados': alumnos_agregados,
+        'alumnos_procesados': len(registros_resueltos),
+        'unidades_creadas': unidades_creadas,
+        'unidades_reutilizadas': unidades_reutilizadas,
+        'tareas_creadas': tareas_creadas,
+        'tareas_actualizadas': tareas_actualizadas,
+        'calificaciones_guardadas': calificaciones_guardadas,
+        'sin_entregar': sin_entregar,
     }
 
 
